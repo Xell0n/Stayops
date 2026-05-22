@@ -1,0 +1,374 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { hasRole, useMembership } from "@/hooks/use-membership";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/_authenticated/forms/")({
+  component: FormsPage,
+});
+
+interface FormRow {
+  id: string;
+  title: string;
+  description: string | null;
+  status: string;
+  created_at: string;
+  department_id: string | null;
+  departments?: {
+    name: string;
+  } | null;
+}
+
+interface Department {
+  id: string;
+  name: string;
+}
+
+function FormsPage() {
+  const { data: membership } = useMembership();
+  const companyId = membership?.company?.id;
+  const qc = useQueryClient();
+
+  const canManageForms = hasRole(
+    membership?.roles ?? [],
+    "platform_admin",
+    "company_admin",
+    "manager",
+  );
+
+  const canDeleteForms = hasRole(
+    membership?.roles ?? [],
+    "platform_admin",
+    "company_admin",
+  );
+
+  const [search, setSearch] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+
+  const { data: departments = [] } = useQuery<Department[]>({
+    queryKey: ["departments", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("departments")
+        .select("id, name")
+        .eq("company_id", companyId!)
+        .order("name");
+
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: forms = [], isLoading } = useQuery<FormRow[]>({
+    queryKey: ["forms", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("forms")
+        .select(`
+          id,
+          title,
+          description,
+          status,
+          created_at,
+          department_id,
+          departments (
+            name
+          )
+        `)
+        .eq("company_id", companyId!)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const filteredForms = useMemo(() => {
+    const q = search.trim().toLowerCase();
+
+    return forms.filter((form) => {
+      const matchesSearch =
+        !q ||
+        form.title.toLowerCase().includes(q) ||
+        form.description?.toLowerCase().includes(q) ||
+        form.departments?.name?.toLowerCase().includes(q);
+
+      const matchesDepartment =
+        departmentFilter === "all" ||
+        (departmentFilter === "none" && !form.department_id) ||
+        form.department_id === departmentFilter;
+
+      const matchesStatus =
+        statusFilter === "all" || form.status === statusFilter;
+
+      return matchesSearch && matchesDepartment && matchesStatus;
+    });
+  }, [forms, search, departmentFilter, statusFilter]);
+
+  const updateFormStatus = async (formId: string, status: string) => {
+    const { error } = await supabase.from("forms").update({ status }).eq("id", formId);
+
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+
+    await qc.invalidateQueries({ queryKey: ["forms", companyId] });
+    toast.success(status === "archived" ? "Form archived" : "Form restored");
+  };
+
+  const deleteForm = async (form: FormRow) => {
+    const confirmed = window.confirm(
+      `Permanently delete "${form.title}"?\n\nThis should only be used if the form was created by mistake. If this form has completed submissions, deleting it may affect historical records.\n\nArchive is safer than delete.`,
+    );
+
+    if (!confirmed) return;
+
+    const secondConfirm = window.confirm(
+      `Final warning: this will permanently delete "${form.title}". Continue?`,
+    );
+
+    if (!secondConfirm) return;
+
+    const { error } = await supabase.from("forms").delete().eq("id", form.id);
+
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+
+    await qc.invalidateQueries({ queryKey: ["forms", companyId] });
+    toast.success("Form permanently deleted");
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Forms & Checklists
+          </h1>
+
+          <p className="text-sm text-muted-foreground">
+            Create, filter and manage operational forms and checklists.
+          </p>
+        </div>
+
+        {canManageForms && (
+          <Button asChild>
+            <Link to="/forms/new">Create Form</Link>
+          </Button>
+        )}
+      </div>
+
+      {!canManageForms && (
+        <Card>
+          <CardHeader>
+            <CardTitle>View only</CardTitle>
+            <CardDescription>
+              Only managers and admins can create or edit forms.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Filters</CardTitle>
+          <CardDescription>
+            Filter checklists by department, status or keyword.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <div className="grid gap-3 md:grid-cols-3">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search forms..."
+            />
+
+            <select
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+            >
+              <option value="all">All departments</option>
+              <option value="none">No department</option>
+
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="all">All statuses</option>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+              <option value="archived">Archived</option>
+            </select>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading forms...</p>
+      ) : forms.length === 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>No forms yet</CardTitle>
+            <CardDescription>
+              Create your first checklist or operational form.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : filteredForms.length === 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>No matching forms</CardTitle>
+            <CardDescription>
+              Try changing the filters or search term.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      ) : (
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <table className="w-full min-w-[900px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <th className="px-4 py-3">Form</th>
+                <th className="px-4 py-3">Department</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Created</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {filteredForms.map((form) => (
+                <tr key={form.id} className="border-b last:border-0">
+                  <td className="px-4 py-4">
+                    <p className="font-medium">{form.title}</p>
+                    {form.description && (
+                      <p className="text-sm text-muted-foreground">
+                        {form.description}
+                      </p>
+                    )}
+                  </td>
+
+                  <td className="px-4 py-4">
+                    {form.departments?.name ?? "No department"}
+                  </td>
+
+                  <td className="px-4 py-4">
+                    <StatusBadge status={form.status} />
+                  </td>
+
+                  <td className="px-4 py-4 text-muted-foreground">
+                    {new Date(form.created_at).toLocaleDateString()}
+                  </td>
+
+                  <td className="px-4 py-4">
+                    <div className="flex justify-end gap-2">
+                      {canManageForms && (
+                        <Button asChild variant="outline" size="sm">
+                          <Link
+                            to="/forms/$formId/edit"
+                            params={{ formId: form.id }}
+                          >
+                            Edit
+                          </Link>
+                        </Button>
+                      )}
+
+                      {form.status !== "archived" && (
+                        <Button asChild size="sm">
+                          <Link
+                            to="/forms/$formId/complete"
+                            params={{ formId: form.id }}
+                          >
+                            Complete
+                          </Link>
+                        </Button>
+                      )}
+
+                      {canDeleteForms && form.status !== "archived" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => updateFormStatus(form.id, "archived")}
+                        >
+                          Archive
+                        </Button>
+                      )}
+
+                      {canDeleteForms && form.status === "archived" && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => updateFormStatus(form.id, "draft")}
+                          >
+                            Restore
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => deleteForm(form)}
+                          >
+                            Delete
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const className =
+    status === "published"
+      ? "bg-emerald-100 text-emerald-800"
+      : status === "archived"
+        ? "bg-slate-100 text-slate-700"
+        : "bg-amber-100 text-amber-800";
+
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
+    >
+      {status}
+    </span>
+  );
+}
