@@ -68,7 +68,8 @@ Deno.serve(async (req) => {
       inviteToken = invite.token;
     }
 
-    const inviteUrl = `${appUrl}/invite/${inviteToken}`;
+    const acceptInviteUrl = `${appUrl}/invite/${inviteToken}`;
+    const signupUrl = `${appUrl}/signup?invite=${inviteToken}`;
 
     const { error: emailError } = await resend.emails.send({
       from: "StayOps <noreply@stayops.co.uk>",
@@ -80,17 +81,29 @@ Deno.serve(async (req) => {
 
           <p>You have been invited to join <strong>${companyName}</strong>.</p>
 
-          <p>Click the button below to accept your invitation:</p>
+          <p>If you already have a StayOps account, accept your invite here:</p>
 
           <p>
-            <a href="${inviteUrl}" style="display:inline-block;padding:10px 16px;background:#0f1f44;color:#ffffff;text-decoration:none;border-radius:6px;">
-              Accept invitation
+            <a href="${acceptInviteUrl}" style="display:inline-block;padding:10px 16px;background:#0f1f44;color:#ffffff;text-decoration:none;border-radius:6px;">
+              Accept invite
             </a>
           </p>
 
-          <p>If the button does not work, copy and paste this link into your browser:</p>
+          <p>If you do not have a StayOps account yet, create one here:</p>
 
-          <p style="word-break: break-all;">${inviteUrl}</p>
+          <p>
+            <a href="${signupUrl}" style="display:inline-block;padding:10px 16px;background:#0f1f44;color:#ffffff;text-decoration:none;border-radius:6px;">
+              Create account
+            </a>
+          </p>
+
+          <p>If the buttons do not work, copy and paste these links into your browser:</p>
+
+          <p><strong>Existing account:</strong></p>
+          <p style="word-break: break-all;">${acceptInviteUrl}</p>
+
+          <p><strong>New account:</strong></p>
+          <p style="word-break: break-all;">${signupUrl}</p>
 
           <p style="margin-top: 24px; color: #6b7280; font-size: 13px;">
             StayOps Hospitality Operations Platform
