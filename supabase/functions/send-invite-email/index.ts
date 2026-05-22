@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const appUrl = Deno.env.get("VITE_APP_URL") || "http://localhost:8080";
+    const appUrl = Deno.env.get("VITE_APP_URL") || "http://stayops.co.uk";
 
     if (!supabaseUrl || !serviceRoleKey) {
       throw new Error("Missing Supabase environment variables");
