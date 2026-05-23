@@ -132,6 +132,11 @@ function FormsPage() {
   };
 
   const deleteForm = async (form: FormRow) => {
+    if (!companyId) {
+      toast.error("Missing company");
+      return;
+    }
+
     const confirmed = window.confirm(
       `Permanently delete "${form.title}"?\n\nThis should only be used if the form was created by mistake. If this form has completed submissions, deleting it may affect historical records.\n\nArchive is safer than delete.`,
     );
@@ -144,10 +149,20 @@ function FormsPage() {
 
     if (!secondConfirm) return;
 
-    const { error } = await supabase.from("forms").delete().eq("id", form.id);
+    const { data, error } = await supabase
+      .from("forms")
+      .delete()
+      .eq("id", form.id)
+      .eq("company_id", companyId)
+      .select("id");
 
     if (error) {
       toast.error(error.message);
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      toast.error("Form was not deleted. You may not have permission, or RLS blocked it.");
       return;
     }
 
