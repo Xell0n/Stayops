@@ -32,10 +32,7 @@ function InvitePage() {
           company_id,
           role,
           department_id,
-          accepted_at,
-          companies (
-            name
-          )
+          accepted_at
         `)
         .eq("token", token)
         .maybeSingle();
@@ -77,8 +74,7 @@ function InvitePage() {
           <CardHeader>
             <CardTitle>Accept invite</CardTitle>
             <CardDescription>
-              You have been invited to join{" "}
-              {invite.companies?.name ?? "this company"}.
+              You have been invited to join this company.
             </CardDescription>
           </CardHeader>
 
@@ -90,10 +86,7 @@ function InvitePage() {
 
             <div className="flex gap-2">
               <Button asChild>
-                <Link
-                  to="/signup"
-                  search={{ invite: token }}
-                >
+                <Link to="/signup" search={{ invite: token }}>
                   Create account
                 </Link>
               </Button>
@@ -146,8 +139,6 @@ function InvitePage() {
 
       window.location.replace("/dashboard");
     } catch (err: unknown) {
-      console.error("Accept invite error:", err);
-
       const msg =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
@@ -163,8 +154,7 @@ function InvitePage() {
         <CardHeader>
           <CardTitle>Accept invite</CardTitle>
           <CardDescription>
-            You have been invited to join{" "}
-            {invite.companies?.name ?? "this company"}.
+            You have been invited to join this company.
           </CardDescription>
         </CardHeader>
 

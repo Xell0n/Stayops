@@ -31,9 +31,6 @@ interface Invite {
   company_id: string;
   department_id: string | null;
   accepted_at: string | null;
-  companies?: {
-    name: string;
-  } | null;
 }
 
 function SignupPage() {
@@ -63,10 +60,7 @@ function SignupPage() {
           role,
           company_id,
           department_id,
-          accepted_at,
-          companies (
-            name
-          )
+          accepted_at
         `)
         .eq("token", inviteToken)
         .maybeSingle();
@@ -77,14 +71,8 @@ function SignupPage() {
         return;
       }
 
-      if (!data) {
-        toast.error("Invite not found");
-        setLoadingInvite(false);
-        return;
-      }
-
-      if (data.accepted_at) {
-        toast.error("This invite has already been accepted");
+      if (!data || data.accepted_at) {
+        toast.error("Invite not found or already accepted");
         setLoadingInvite(false);
         return;
       }
@@ -163,8 +151,7 @@ function SignupPage() {
         <CardHeader>
           <CardTitle className="text-2xl">Create your StayOps account</CardTitle>
           <CardDescription>
-            You have been invited to join{" "}
-            <strong>{invite.companies?.name ?? "this workspace"}</strong>.
+            You have been invited to join this company.
           </CardDescription>
         </CardHeader>
 
