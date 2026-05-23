@@ -43,9 +43,8 @@ function LoginPage() {
 
     const { error } = await supabase.auth.signInWithPassword(parsed.data);
 
-    setBusy(false);
-
     if (error) {
+      setBusy(false);
       toast.error(error.message);
       return;
     }
@@ -53,15 +52,29 @@ function LoginPage() {
     const pendingInviteToken = localStorage.getItem("pending_invite_token");
 
     if (pendingInviteToken) {
-      navigate({
-        to: "/invite/$token",
-        params: {
-          token: pendingInviteToken,
-        },
-      });
-      return;
+      const { data: invite } = await supabase
+        .from("invitations")
+        .select("id, accepted_at")
+        .eq("token", pendingInviteToken)
+        .maybeSingle();
+
+      if (invite && !invite.accepted_at) {
+        setBusy(false);
+
+        navigate({
+          to: "/invite/$token",
+          params: {
+            token: pendingInviteToken,
+          },
+        });
+
+        return;
+      }
+
+      localStorage.removeItem("pending_invite_token");
     }
 
+    setBusy(false);
     navigate({ to: "/dashboard" });
   };
 
