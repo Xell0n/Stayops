@@ -132,39 +132,50 @@ function FormsPage() {
   };
 
   const deleteForm = async (form: FormRow) => {
-    if (!companyId) {
-      toast.error("Missing company");
-      return;
-    }
+  if (!companyId) {
+    toast.error("Missing company");
+    return;
+  }
 
-    const confirmed = window.confirm(
-      `Permanently delete "${form.title}"?\n\nThis should only be used if the form was created by mistake. If this form has completed submissions, deleting it may affect historical records.\n\nArchive is safer than delete.`,
+  const confirmed = window.confirm(
+    `Permanently delete "${form.title}"?\n\nThis only works if the form has no submissions.\n\nArchived forms with submissions should not be deleted.`,
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const { data, error } = await supabase.functions.invoke(
+      "delete-form",
+      {
+        body: {
+          formId: form.id,
+          companyId,
+        },
+      },
     );
-
-    if (!confirmed) return;
-
-    const secondConfirm = window.confirm(
-      `Final warning: this will permanently delete "${form.title}". Continue?`,
-    );
-
-    if (!secondConfirm) return;
-
-    const { data, error } = await supabase
-      .from("forms")
-      .delete()
-      .eq("id", form.id)
-      .eq("company_id", companyId)
-      .select("id");
 
     if (error) {
-      toast.error(error.message);
-      return;
+      throw error;
     }
 
-    if (!data || data.length === 0) {
-      toast.error("Form was not deleted. You may not have permission, or RLS blocked it.");
-      return;
+    if (data?.error) {
+      throw new Error(data.error);
     }
+
+    await qc.invalidateQueries({
+      queryKey: ["forms", companyId],
+    });
+
+    toast.success("Form permanently deleted");
+  } catch (err: unknown) {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "Failed to delete form";
+
+    toast.error(msg);
+  }
+};
 
     await qc.invalidateQueries({ queryKey: ["forms", companyId] });
     toast.success("Form permanently deleted");
