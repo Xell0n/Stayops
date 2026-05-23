@@ -11,7 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-export const Route = createFileRoute("/_authenticated/team/deactivated")({
+export const Route = createFileRoute("/_authenticated/team_/deactivated")({
   component: DeactivatedUsersPage,
 });
 
