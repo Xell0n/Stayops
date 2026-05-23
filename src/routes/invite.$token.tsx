@@ -38,7 +38,7 @@ function InvitePage() {
           )
         `)
         .eq("token", token)
-        .single();
+        .maybeSingle();
 
       if (error) throw error;
       return data;
@@ -84,13 +84,18 @@ function InvitePage() {
 
           <CardContent className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Create an account or log in first, then you will automatically
-              return to this invite.
+              Create an account using the invited email address, or log in if
+              you already have a StayOps account.
             </p>
 
             <div className="flex gap-2">
               <Button asChild>
-                <Link to="/signup">Create account</Link>
+                <Link
+                  to="/signup"
+                  search={{ invite: token }}
+                >
+                  Create account
+                </Link>
               </Button>
 
               <Button asChild variant="outline">
@@ -114,7 +119,7 @@ function InvitePage() {
         return;
       }
 
-      const { error } = await supabase.functions.invoke("accept-invite", {
+      const { data, error } = await supabase.functions.invoke("accept-invite", {
         body: {
           inviteToken: token,
         },
@@ -124,7 +129,13 @@ function InvitePage() {
       });
 
       if (error) {
-        throw error;
+        toast.error(error.message);
+        return;
+      }
+
+      if (data?.error) {
+        toast.error(data.error);
+        return;
       }
 
       localStorage.removeItem("pending_invite_token");
