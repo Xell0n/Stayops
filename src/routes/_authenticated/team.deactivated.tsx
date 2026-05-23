@@ -21,6 +21,7 @@ interface DeactivatedUser {
   email: string | null;
   job_title: string | null;
   employment_status: string;
+  company_id: string | null;
 }
 
 function DeactivatedUsersPage() {
@@ -39,7 +40,7 @@ function DeactivatedUsersPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("id, full_name, email, job_title, employment_status")
+        .select("id, full_name, email, job_title, employment_status, company_id")
         .eq("company_id", companyId!)
         .eq("employment_status", "inactive")
         .order("full_name");
