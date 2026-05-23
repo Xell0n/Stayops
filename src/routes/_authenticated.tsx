@@ -12,6 +12,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
   BedDouble,
   Building2,
   ClipboardCheck,
@@ -33,12 +40,14 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const { session, loading, signOut } = useAuth();
+  const { data: membership, isLoading: membershipLoading } = useMembership();
   const router = useRouter();
+
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
 
-  if (loading) {
+  if (loading || membershipLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center text-muted-foreground">
         Loading…
@@ -48,6 +57,34 @@ function AuthenticatedLayout() {
 
   if (!session) {
     return <Navigate to="/login" />;
+  }
+
+  if (membership?.profile?.employment_status === "inactive") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Account deactivated</CardTitle>
+            <CardDescription>
+              Your StayOps account has been deactivated. Please contact your
+              manager or StayOps support.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent>
+            <Button
+              className="w-full"
+              onClick={async () => {
+                await signOut();
+                router.navigate({ to: "/login" });
+              }}
+            >
+              Sign out
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   const handleSignOut = async () => {
