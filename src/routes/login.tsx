@@ -41,12 +41,40 @@ function LoginPage() {
 
     setBusy(true);
 
-    const { error } = await supabase.auth.signInWithPassword(parsed.data);
+    const { data: signInData, error } = await supabase.auth.signInWithPassword(
+      parsed.data,
+    );
 
     if (error) {
       setBusy(false);
       toast.error(error.message);
       return;
+    }
+
+    const userId = signInData.session?.user.id;
+
+    if (userId) {
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("employment_status")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (profileError) {
+        setBusy(false);
+        toast.error(profileError.message);
+        return;
+      }
+
+      if (profile?.employment_status === "inactive") {
+        await supabase.auth.signOut();
+        localStorage.removeItem("pending_invite_token");
+        setBusy(false);
+        toast.error(
+          "Your account has been deactivated. Please contact your manager.",
+        );
+        return;
+      }
     }
 
     const pendingInviteToken = localStorage.getItem("pending_invite_token");
