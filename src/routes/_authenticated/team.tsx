@@ -1,10 +1,16 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useMembership, hasRole, type AppRole } from "@/hooks/use-membership";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
@@ -39,7 +45,11 @@ function TeamPage() {
   const companyId = membership?.company?.id;
   const qc = useQueryClient();
 
-  const isAdmin = hasRole(membership?.roles ?? [], "platform_admin", "company_admin");
+  const isAdmin = hasRole(
+    membership?.roles ?? [],
+    "platform_admin",
+    "company_admin",
+  );
 
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<AppRole>("staff");
@@ -68,8 +78,11 @@ function TeamPage() {
     queryFn: async () => {
       const { data: profiles, error: pError } = await supabase
         .from("profiles")
-        .select("id, full_name, email, job_title, employment_status, department_id")
+        .select(
+          "id, full_name, email, job_title, employment_status, department_id",
+        )
         .eq("company_id", companyId!)
+        .eq("employment_status", "active")
         .order("full_name");
 
       if (pError) throw pError;
@@ -145,18 +158,21 @@ function TeamPage() {
 
       const inviteUrl = `${window.location.origin}/invite/${invite.token}`;
 
-      const { error: emailError } = await supabase.functions.invoke("send-invite-email", {
-        body: {
-          email: inviteEmail.trim().toLowerCase(),
-          role: inviteRole,
-          companyId,
-          companyName: membership.company.name,
-          departmentId: inviteDepartmentId || null,
-          inviteId: invite.id,
-          inviteToken: invite.token,
-          inviteUrl,
+      const { error: emailError } = await supabase.functions.invoke(
+        "send-invite-email",
+        {
+          body: {
+            email: inviteEmail.trim().toLowerCase(),
+            role: inviteRole,
+            companyId,
+            companyName: membership.company.name,
+            departmentId: inviteDepartmentId || null,
+            inviteId: invite.id,
+            inviteToken: invite.token,
+            inviteUrl,
+          },
         },
-      });
+      );
 
       if (emailError) throw emailError;
 
@@ -196,7 +212,10 @@ function TeamPage() {
     toast.success("Role updated");
   };
 
-  const updateMemberDepartment = async (memberId: string, departmentId: string) => {
+  const updateMemberDepartment = async (
+    memberId: string,
+    departmentId: string,
+  ) => {
     const { error } = await supabase
       .from("profiles")
       .update({
@@ -213,51 +232,47 @@ function TeamPage() {
     toast.success("Department updated");
   };
 
-  const removeMember = async (member: Member) => {
+  const deactivateMember = async (member: Member) => {
     if (!companyId) return;
 
     const adminMembers = members.filter((m) => m.role === "company_admin");
 
     if (member.role === "company_admin" && adminMembers.length <= 1) {
-      toast.error("You cannot remove the last admin from the company.");
+      toast.error("You cannot deactivate the last admin from the company.");
       return;
     }
 
     const confirmed = window.confirm(
-      member.role === "company_admin"
-        ? `You are about to remove admin user ${member.full_name ?? member.email}. Are you sure?`
-        : `Remove ${member.full_name ?? member.email} from this company?`,
+      `Deactivate ${member.full_name ?? member.email}? They will be moved to the deactivated users page.`,
     );
 
     if (!confirmed) return;
 
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .update({
-        company_id: null,
-        department_id: null,
-        employment_status: "inactive",
-      })
-      .eq("id", member.id);
+    try {
+      const { data, error } = await supabase.functions.invoke(
+        "deactivate-staff-member",
+        {
+          body: {
+            targetUserId: member.id,
+            companyId,
+          },
+        },
+      );
 
-    if (profileError) {
-      toast.error(profileError.message);
-      return;
+      if (error) throw error;
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      await qc.invalidateQueries({ queryKey: ["team", companyId] });
+      await qc.invalidateQueries({ queryKey: ["deactivated-team", companyId] });
+
+      toast.success("Staff member deactivated");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      toast.error(msg);
     }
-
-    const { error: roleError } = await supabase
-      .from("user_roles")
-      .delete()
-      .eq("user_id", member.id)
-      .eq("company_id", companyId);
-
-    if (roleError) {
-      toast.error(roleError.message);
-      return;
-    }
-
-    await qc.invalidateQueries({ queryKey: ["team", companyId] });
-    toast.success("Staff member removed");
   };
 
   return (
@@ -270,8 +285,17 @@ function TeamPage() {
           </p>
         </div>
 
-        <div className="text-sm text-muted-foreground">
-          {members.length} team member{members.length === 1 ? "" : "s"}
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <span>
+            {members.length} active team member
+            {members.length === 1 ? "" : "s"}
+          </span>
+
+          {isAdmin && (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/team/deactivated">Deactivated users</Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -280,7 +304,8 @@ function TeamPage() {
           <CardHeader>
             <CardTitle>View only</CardTitle>
             <CardDescription>
-              Only company admins can invite staff, change roles, departments, or remove staff.
+              Only company admins can invite staff, change roles, departments,
+              or deactivate staff.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -352,7 +377,7 @@ function TeamPage() {
             <div>
               <CardTitle>Staff directory</CardTitle>
               <CardDescription>
-                Search and manage current staff members.
+                Search and manage active staff members.
               </CardDescription>
             </div>
 
@@ -370,7 +395,7 @@ function TeamPage() {
             <p className="text-sm text-muted-foreground">Loading team...</p>
           ) : filteredMembers.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
-              <p className="font-medium">No staff found</p>
+              <p className="font-medium">No active staff found</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Try changing your search or invite a staff member.
               </p>
@@ -414,7 +439,10 @@ function TeamPage() {
                           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           value={member.role ?? "staff"}
                           onChange={(e) =>
-                            updateMemberRole(member.id, e.target.value as AppRole)
+                            updateMemberRole(
+                              member.id,
+                              e.target.value as AppRole,
+                            )
                           }
                         >
                           <option value="staff">Staff member</option>
@@ -450,9 +478,9 @@ function TeamPage() {
                         type="button"
                         variant="destructive"
                         size="sm"
-                        onClick={() => removeMember(member)}
+                        onClick={() => deactivateMember(member)}
                       >
-                        Remove staff member
+                        Deactivate staff member
                       </Button>
                     </div>
                   )}
