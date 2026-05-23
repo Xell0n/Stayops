@@ -1,15 +1,15 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", {
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers":
-          "authorization, x-client-info, apikey, content-type",
-      },
-    });
+    return new Response("ok", { headers: corsHeaders });
   }
 
   try {
@@ -26,14 +26,14 @@ Deno.serve(async (req) => {
       throw new Error("Missing authorization header");
     }
 
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+    const accessToken = authHeader.replace("Bearer ", "");
 
-    const token = authHeader.replace("Bearer ", "");
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
     const {
       data: { user },
       error: userError,
-    } = await supabaseAdmin.auth.getUser(token);
+    } = await supabaseAdmin.auth.getUser(accessToken);
 
     if (userError || !user) {
       throw new Error("Invalid user session");
@@ -49,9 +49,13 @@ Deno.serve(async (req) => {
       .from("invitations")
       .select("id, email, company_id, role, department_id, accepted_at")
       .eq("token", inviteToken)
-      .single();
+      .maybeSingle();
 
-    if (inviteError || !invite) {
+    if (inviteError) {
+      throw new Error(inviteError.message);
+    }
+
+    if (!invite) {
       throw new Error("Invite not found");
     }
 
@@ -67,14 +71,26 @@ Deno.serve(async (req) => {
       throw new Error("This invite was sent to a different email address");
     }
 
+    const fullName =
+      typeof user.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : null;
+
     const { error: profileError } = await supabaseAdmin
       .from("profiles")
-      .update({
-        company_id: invite.company_id,
-        department_id: invite.department_id,
-        employment_status: "active",
-      })
-      .eq("id", user.id);
+      .upsert(
+        {
+          id: user.id,
+          email: user.email,
+          full_name: fullName,
+          company_id: invite.company_id,
+          department_id: invite.department_id,
+          employment_status: "active",
+        },
+        {
+          onConflict: "id",
+        },
+      );
 
     if (profileError) {
       throw new Error(profileError.message);
@@ -109,9 +125,7 @@ Deno.serve(async (req) => {
     return Response.json(
       { success: true },
       {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
+        headers: corsHeaders,
       },
     );
   } catch (err) {
@@ -121,9 +135,7 @@ Deno.serve(async (req) => {
       },
       {
         status: 500,
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
+        headers: corsHeaders,
       },
     );
   }
