@@ -18,6 +18,7 @@ export interface Membership {
     department_id: string | null;
     job_title: string | null;
     profile_photo_url: string | null;
+    employment_status: string | null;
   } | null;
 
   company: {
@@ -51,7 +52,7 @@ export function useMembership() {
       const { data: profile, error: pErr } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, email, company_id, department_id, job_title, profile_photo_url",
+          "id, full_name, email, company_id, department_id, job_title, profile_photo_url, employment_status",
         )
         .eq("id", user.id)
         .maybeSingle();
