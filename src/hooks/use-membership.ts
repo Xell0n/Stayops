@@ -19,20 +19,34 @@ export interface Membership {
     job_title: string | null;
     profile_photo_url: string | null;
   } | null;
-  company: { id: string; name: string; slug: string } | null;
+
+  company: {
+    id: string;
+    name: string;
+    slug: string;
+  } | null;
+
   roles: AppRole[];
+  allRoles: {
+    role: AppRole;
+    company_id: string | null;
+  }[];
+
+  isPlatformAdmin: boolean;
+  isCompanyAdmin: boolean;
+  isManager: boolean;
+  isStaff: boolean;
 }
 
 export function useMembership() {
   const { user } = useAuth();
+  const subdomain = getSubdomain();
 
   return useQuery<Membership>({
-    queryKey: ["membership", user?.id, getSubdomain()],
+    queryKey: ["membership", user?.id, subdomain],
     enabled: !!user,
     queryFn: async () => {
       if (!user) throw new Error("Not authenticated");
-
-      const subdomain = getSubdomain();
 
       const { data: profile, error: pErr } = await supabase
         .from("profiles")
@@ -44,14 +58,23 @@ export function useMembership() {
 
       if (pErr) throw pErr;
 
-      const { data: roleRows, error: rErr } = await supabase
+      const { data: roleRows = [], error: rErr } = await supabase
         .from("user_roles")
         .select("role, company_id")
         .eq("user_id", user.id);
 
       if (rErr) throw rErr;
 
-      let company = null;
+      const allRoles = roleRows.map((role) => ({
+        role: role.role as AppRole,
+        company_id: role.company_id,
+      }));
+
+      const isPlatformAdmin = allRoles.some(
+        (role) => role.role === "platform_admin",
+      );
+
+      let company: Membership["company"] = null;
 
       if (subdomain) {
         const { data: subdomainCompany, error: cErr } = await supabase
@@ -63,8 +86,9 @@ export function useMembership() {
         if (cErr) throw cErr;
 
         const userBelongsToSubdomainCompany =
+          isPlatformAdmin ||
           profile?.company_id === subdomainCompany?.id ||
-          roleRows?.some((role) => role.company_id === subdomainCompany?.id);
+          allRoles.some((role) => role.company_id === subdomainCompany?.id);
 
         company =
           subdomainCompany && userBelongsToSubdomainCompany
@@ -82,22 +106,32 @@ export function useMembership() {
         company = profileCompany;
       }
 
-      const companyRoles =
-        company && roleRows
-          ? roleRows
-              .filter((role) => role.company_id === company.id)
-              .map((role) => role.role as AppRole)
+      const companyRoles = company
+        ? allRoles
+            .filter(
+              (role) =>
+                role.company_id === company.id ||
+                role.role === "platform_admin",
+            )
+            .map((role) => role.role)
+        : isPlatformAdmin
+          ? (["platform_admin"] as AppRole[])
           : [];
 
       return {
         profile,
         company,
         roles: companyRoles,
+        allRoles,
+        isPlatformAdmin,
+        isCompanyAdmin: companyRoles.includes("company_admin"),
+        isManager: companyRoles.includes("manager"),
+        isStaff: companyRoles.includes("staff"),
       };
     },
   });
 }
 
 export function hasRole(roles: AppRole[], ...allowed: AppRole[]) {
-  return roles.some((r) => allowed.includes(r));
+  return roles.some((role) => allowed.includes(role));
 }
