@@ -132,254 +132,254 @@ function FormsPage() {
   };
 
   const deleteForm = async (form: FormRow) => {
-  if (!companyId) {
-    toast.error("Missing company");
-    return;
-  }
+    if (!companyId) {
+      toast.error("Missing company");
+      return;
+    }
 
-  const confirmed = window.confirm(
-    `Permanently delete "${form.title}"?\n\nThis only works if the form has no submissions.\n\nArchived forms with submissions should not be deleted.`,
-  );
-
-  if (!confirmed) return;
-
-  try {
-    const { data, error } = await supabase.functions.invoke(
-      "delete-form",
-      {
-        body: {
-          formId: form.id,
-          companyId,
-        },
-      },
+    const confirmed = window.confirm(
+      `Permanently delete "${form.title}"?\n\nThis only works if the form has no submissions.\n\nArchived forms with submissions should not be deleted.`,
     );
 
-    if (error) {
-      throw error;
+    if (!confirmed) return;
+
+    try {
+      const { data, error } = await supabase.functions.invoke(
+        "delete-form",
+        {
+          body: {
+            formId: form.id,
+            companyId,
+          },
+        },
+      );
+
+      if (error) {
+        throw error;
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      await qc.invalidateQueries({
+        queryKey: ["forms", companyId],
+      });
+
+      toast.success("Form permanently deleted");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed to delete form";
+
+      toast.error(msg);
     }
-
-    if (data?.error) {
-      throw new Error(data.error);
-    }
-
-    await qc.invalidateQueries({
-      queryKey: ["forms", companyId],
-    });
-
-    toast.success("Form permanently deleted");
-  } catch (err: unknown) {
-    const msg =
-      err instanceof Error
-        ? err.message
-        : "Failed to delete form";
-
-    toast.error(msg);
-  }
-};
-
-    await qc.invalidateQueries({ queryKey: ["forms", companyId] });
-    toast.success("Form permanently deleted");
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Forms & Checklists
-          </h1>
+  await qc.invalidateQueries({ queryKey: ["forms", companyId] });
+  toast.success("Form permanently deleted");
+};
 
-          <p className="text-sm text-muted-foreground">
-            Create, filter and manage operational forms and checklists.
-          </p>
-        </div>
+return (
+  <div className="space-y-6">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Forms & Checklists
+        </h1>
 
-        {canManageForms && (
-          <Button asChild>
-            <Link to="/forms/new">Create Form</Link>
-          </Button>
-        )}
+        <p className="text-sm text-muted-foreground">
+          Create, filter and manage operational forms and checklists.
+        </p>
       </div>
 
-      {!canManageForms && (
-        <Card>
-          <CardHeader>
-            <CardTitle>View only</CardTitle>
-            <CardDescription>
-              Only managers and admins can create or edit forms.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+      {canManageForms && (
+        <Button asChild>
+          <Link to="/forms/new">Create Form</Link>
+        </Button>
       )}
+    </div>
 
+    {!canManageForms && (
       <Card>
         <CardHeader>
-          <CardTitle>Filters</CardTitle>
+          <CardTitle>View only</CardTitle>
           <CardDescription>
-            Filter checklists by department, status or keyword.
+            Only managers and admins can create or edit forms.
           </CardDescription>
         </CardHeader>
-
-        <CardContent>
-          <div className="grid gap-3 md:grid-cols-3">
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search forms..."
-            />
-
-            <select
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-              value={departmentFilter}
-              onChange={(e) => setDepartmentFilter(e.target.value)}
-            >
-              <option value="all">All departments</option>
-              <option value="none">No department</option>
-
-              {departments.map((department) => (
-                <option key={department.id} value={department.id}>
-                  {department.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All statuses</option>
-              <option value="draft">Draft</option>
-              <option value="published">Published</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
-        </CardContent>
       </Card>
+    )}
 
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading forms...</p>
-      ) : forms.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>No forms yet</CardTitle>
-            <CardDescription>
-              Create your first checklist or operational form.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : filteredForms.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>No matching forms</CardTitle>
-            <CardDescription>
-              Try changing the filters or search term.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
-        <div className="overflow-hidden rounded-xl border bg-card">
-          <table className="w-full min-w-[900px] border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">Form</th>
-                <th className="px-4 py-3">Department</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
+    <Card>
+      <CardHeader>
+        <CardTitle>Filters</CardTitle>
+        <CardDescription>
+          Filter checklists by department, status or keyword.
+        </CardDescription>
+      </CardHeader>
 
-            <tbody>
-              {filteredForms.map((form) => (
-                <tr key={form.id} className="border-b last:border-0">
-                  <td className="px-4 py-4">
-                    <p className="font-medium">{form.title}</p>
-                    {form.description && (
-                      <p className="text-sm text-muted-foreground">
-                        {form.description}
-                      </p>
+      <CardContent>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search forms..."
+          />
+
+          <select
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+          >
+            <option value="all">All departments</option>
+            <option value="none">No department</option>
+
+            {departments.map((department) => (
+              <option key={department.id} value={department.id}>
+                {department.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All statuses</option>
+            <option value="draft">Draft</option>
+            <option value="published">Published</option>
+            <option value="archived">Archived</option>
+          </select>
+        </div>
+      </CardContent>
+    </Card>
+
+    {isLoading ? (
+      <p className="text-sm text-muted-foreground">Loading forms...</p>
+    ) : forms.length === 0 ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>No forms yet</CardTitle>
+          <CardDescription>
+            Create your first checklist or operational form.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    ) : filteredForms.length === 0 ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>No matching forms</CardTitle>
+          <CardDescription>
+            Try changing the filters or search term.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    ) : (
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <table className="w-full min-w-[900px] border-collapse text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <th className="px-4 py-3">Form</th>
+              <th className="px-4 py-3">Department</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3 text-right">Actions</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {filteredForms.map((form) => (
+              <tr key={form.id} className="border-b last:border-0">
+                <td className="px-4 py-4">
+                  <p className="font-medium">{form.title}</p>
+                  {form.description && (
+                    <p className="text-sm text-muted-foreground">
+                      {form.description}
+                    </p>
+                  )}
+                </td>
+
+                <td className="px-4 py-4">
+                  {form.departments?.name ?? "No department"}
+                </td>
+
+                <td className="px-4 py-4">
+                  <StatusBadge status={form.status} />
+                </td>
+
+                <td className="px-4 py-4 text-muted-foreground">
+                  {new Date(form.created_at).toLocaleDateString()}
+                </td>
+
+                <td className="px-4 py-4">
+                  <div className="flex justify-end gap-2">
+                    {canManageForms && (
+                      <Button asChild variant="outline" size="sm">
+                        <Link
+                          to="/forms/$formId/edit"
+                          params={{ formId: form.id }}
+                        >
+                          Edit
+                        </Link>
+                      </Button>
                     )}
-                  </td>
 
-                  <td className="px-4 py-4">
-                    {form.departments?.name ?? "No department"}
-                  </td>
+                    {form.status !== "archived" && (
+                      <Button asChild size="sm">
+                        <Link
+                          to="/forms/$formId/complete"
+                          params={{ formId: form.id }}
+                        >
+                          Complete
+                        </Link>
+                      </Button>
+                    )}
 
-                  <td className="px-4 py-4">
-                    <StatusBadge status={form.status} />
-                  </td>
+                    {canDeleteForms && form.status !== "archived" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => updateFormStatus(form.id, "archived")}
+                      >
+                        Archive
+                      </Button>
+                    )}
 
-                  <td className="px-4 py-4 text-muted-foreground">
-                    {new Date(form.created_at).toLocaleDateString()}
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <div className="flex justify-end gap-2">
-                      {canManageForms && (
-                        <Button asChild variant="outline" size="sm">
-                          <Link
-                            to="/forms/$formId/edit"
-                            params={{ formId: form.id }}
-                          >
-                            Edit
-                          </Link>
-                        </Button>
-                      )}
-
-                      {form.status !== "archived" && (
-                        <Button asChild size="sm">
-                          <Link
-                            to="/forms/$formId/complete"
-                            params={{ formId: form.id }}
-                          >
-                            Complete
-                          </Link>
-                        </Button>
-                      )}
-
-                      {canDeleteForms && form.status !== "archived" && (
+                    {canDeleteForms && form.status === "archived" && (
+                      <>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => updateFormStatus(form.id, "archived")}
+                          onClick={() => updateFormStatus(form.id, "draft")}
                         >
-                          Archive
+                          Restore
                         </Button>
-                      )}
 
-                      {canDeleteForms && form.status === "archived" && (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => updateFormStatus(form.id, "draft")}
-                          >
-                            Restore
-                          </Button>
-
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => deleteForm(form)}
-                          >
-                            Delete
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => deleteForm(form)}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+);
 }
 
 function StatusBadge({ status }: { status: string }) {
