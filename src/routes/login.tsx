@@ -5,7 +5,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/login")({
@@ -25,18 +31,37 @@ function LoginPage() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+
     const parsed = schema.safeParse({ email, password });
+
     if (!parsed.success) {
       toast.error(parsed.error.issues[0].message);
       return;
     }
+
     setBusy(true);
+
     const { error } = await supabase.auth.signInWithPassword(parsed.data);
+
     setBusy(false);
+
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    const pendingInviteToken = localStorage.getItem("pending_invite_token");
+
+    if (pendingInviteToken) {
+      navigate({
+        to: "/invite/$token",
+        params: {
+          token: pendingInviteToken,
+        },
+      });
+      return;
+    }
+
     navigate({ to: "/dashboard" });
   };
 
@@ -45,12 +70,16 @@ function LoginPage() {
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-2xl">Sign in to StayOps</CardTitle>
-          <CardDescription>Welcome back. Enter your email and password.</CardDescription>
+          <CardDescription>
+            Welcome back. Enter your email and password.
+          </CardDescription>
         </CardHeader>
+
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
+
               <Input
                 id="email"
                 type="email"
@@ -60,8 +89,10 @@ function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
+
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
+
               <Input
                 id="password"
                 type="password"
@@ -71,13 +102,18 @@ function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
+
             <Button type="submit" className="w-full" disabled={busy}>
               {busy ? "Signing in…" : "Sign in"}
             </Button>
           </form>
+
           <p className="mt-4 text-center text-sm text-muted-foreground">
             Need access?{" "}
-            <Link to="/demo-request" className="font-medium text-primary hover:underline">
+            <Link
+              to="/demo-request"
+              className="font-medium text-primary hover:underline"
+            >
               Request a demo
             </Link>
           </p>

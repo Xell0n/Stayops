@@ -48,9 +48,12 @@ function SignupPage() {
   useEffect(() => {
     const loadInvite = async () => {
       if (!inviteToken) {
+        localStorage.removeItem("pending_invite_token");
         setLoadingInvite(false);
         return;
       }
+
+      localStorage.setItem("pending_invite_token", inviteToken);
 
       const { data, error } = await supabase
         .from("invitations")
@@ -73,6 +76,7 @@ function SignupPage() {
 
       if (!data || data.accepted_at) {
         toast.error("Invite not found or already accepted");
+        localStorage.removeItem("pending_invite_token");
         setLoadingInvite(false);
         return;
       }
@@ -92,6 +96,8 @@ function SignupPage() {
       toast.error("A valid invite is required to create an account.");
       return;
     }
+
+    localStorage.setItem("pending_invite_token", inviteToken);
 
     const parsed = schema.safeParse({
       full_name: fullName,

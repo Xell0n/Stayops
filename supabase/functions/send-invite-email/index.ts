@@ -50,6 +50,8 @@ Deno.serve(async (req) => {
     let inviteToken = existingToken;
 
     if (!inviteToken) {
+      const newToken = crypto.randomUUID();
+
       const { data: invite, error: inviteError } = await supabaseAdmin
         .from("invitations")
         .insert({
@@ -57,6 +59,7 @@ Deno.serve(async (req) => {
           role,
           department_id: departmentId,
           company_id: companyId,
+          token: newToken,
         })
         .select("token")
         .single();
@@ -117,7 +120,12 @@ Deno.serve(async (req) => {
     }
 
     return Response.json(
-      { success: true },
+      {
+        success: true,
+        inviteToken,
+        acceptInviteUrl,
+        signupUrl,
+      },
       {
         headers: corsHeaders,
       },
