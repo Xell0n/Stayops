@@ -42,3 +42,14 @@ entrypoint = "./functions/deactivate-staff-member/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/deactivate-staff-member/*.html" ]
+
+[functions.reactivate-staff-member]
+enabled = true
+verify_jwt = false
+import_map = "./functions/reactivate-staff-member/deno.json"
+# Uncomment to specify a custom file path to the entrypoint.
+# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
+entrypoint = "./functions/reactivate-staff-member/index.ts"
+# Specifies static files to be bundled with the function. Supports glob patterns.
+# For example, if you want to serve static HTML pages in your function:
+# static_files = [ "./functions/reactivate-staff-member/*.html" ]
