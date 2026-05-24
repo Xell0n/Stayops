@@ -333,6 +333,18 @@ function MobileMenu({
             Feedback
           </Button>
 
+          <div className="space-y-1 px-1 text-xs text-muted-foreground">
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
+              Terms & Conditions
+            </Link>
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+              Cookie Policy
+            </Link>
+          </div>
+
           <Button
             type="button"
             variant="outline"
@@ -415,7 +427,7 @@ function Sidebar({
         ))}
       </nav>
 
-      <div className="border-t p-3">
+      <div className="space-y-3 border-t p-3">
         <Button
           type="button"
           variant="outline"
@@ -425,6 +437,20 @@ function Sidebar({
           <MessageSquare className={collapsed ? "h-4 w-4" : "mr-2 h-4 w-4"} />
           {!collapsed && "Feedback"}
         </Button>
+
+        {!collapsed && (
+          <div className="space-y-1 px-1 text-xs text-muted-foreground">
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
+              Terms & Conditions
+            </Link>
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+              Cookie Policy
+            </Link>
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -545,11 +571,7 @@ function FeedbackModal({
           />
 
           <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
 

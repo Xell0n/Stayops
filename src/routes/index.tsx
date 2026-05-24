@@ -1,25 +1,53 @@
-import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
-import { useAuth } from "@/hooks/use-auth";
-import { Button } from "@/components/ui/button";
 import {
-  ArrowRight,
+  createFileRoute,
+  Link,
+  Navigate,
+  Outlet,
+  useRouter,
+} from "@tanstack/react-router";
+import { useState, type FormEvent } from "react";
+import { useAuth } from "@/hooks/use-auth";
+import { useMembership } from "@/hooks/use-membership";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  BedDouble,
   Building2,
-  CheckCircle2,
   ClipboardCheck,
   ClipboardList,
   Hotel,
-  ShieldCheck,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Shield,
   Users2,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
 
-export const Route = createFileRoute("/")({
-  component: Index,
+export const Route = createFileRoute("/_authenticated")({
+  component: AuthenticatedLayout,
 });
 
-function Index() {
-  const { session, loading } = useAuth();
+function AuthenticatedLayout() {
+  const { session, loading, signOut } = useAuth();
+  const { data: membership, isLoading: membershipLoading } = useMembership();
+  const router = useRouter();
 
-  if (loading) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  if (loading || membershipLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center text-muted-foreground">
         Loading…
@@ -27,347 +55,532 @@ function Index() {
     );
   }
 
-  if (session) {
-    return <Navigate to="/dashboard" />;
+  if (!session) {
+    return <Navigate to="/login" />;
   }
 
+  if (membership?.profile?.employment_status === "inactive") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle>Account deactivated</CardTitle>
+            <CardDescription>
+              Your StayOps account has been deactivated. Please contact your
+              manager or StayOps support.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent>
+            <Button
+              className="w-full"
+              onClick={async () => {
+                await signOut();
+                router.navigate({ to: "/login" });
+              }}
+            >
+              Sign out
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const handleSignOut = async () => {
+    await signOut();
+    router.navigate({ to: "/login" });
+  };
+
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <header className="border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
-          <Link to="/" className="flex items-center gap-2 font-semibold">
-            <img
-              src="/logo.png?v=2"
-              alt="StayOps"
-              className="h-9 w-9 rounded-md object-contain"
+    <div className="min-h-screen bg-muted/20 print:bg-white">
+      <div className="flex min-h-screen">
+        <div className="print:hidden">
+          <Sidebar
+            collapsed={collapsed}
+            setCollapsed={setCollapsed}
+            onFeedback={() => setFeedbackOpen(true)}
+          />
+        </div>
+
+        <div className="flex min-h-screen flex-1 flex-col">
+          <div className="print:hidden">
+            <Header
+              mobileMenuOpen={mobileMenuOpen}
+              setMobileMenuOpen={setMobileMenuOpen}
+              onSignOut={handleSignOut}
+              onFeedback={() => setFeedbackOpen(true)}
             />
-            <span>StayOps</span>
-          </Link>
 
-          <div className="flex items-center gap-2">
-            <Button asChild variant="ghost">
-              <Link to="/login">Client login</Link>
-            </Button>
-
-            <Button asChild>
-              <Link to="/demo-request">Request demo</Link>
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <section className="mx-auto grid max-w-7xl gap-10 px-4 py-20 lg:grid-cols-2 lg:items-center">
-        <div>
-          <p className="mb-4 inline-flex rounded-full border bg-card px-3 py-1 text-sm text-muted-foreground">
-            Built for retreats, boutique hotels and guest accommodation
-          </p>
-
-          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
-            Hospitality operations, organised in one place.
-          </h1>
-
-          <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-            StayOps helps accommodation teams manage in-house guests, checklists,
-            handovers, rooms, departments and completed records without relying
-            on paper, spreadsheets or scattered messages.
-          </p>
-
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button asChild size="lg">
-              <Link to="/demo-request">
-                Request demo
-                <ArrowRight className="ml-2 h-4 w-4" />
-              </Link>
-            </Button>
-
-            <Button asChild size="lg" variant="outline">
-              <Link to="/login">Client login</Link>
-            </Button>
+            <MobileMenu
+              open={mobileMenuOpen}
+              setOpen={setMobileMenuOpen}
+              onSignOut={handleSignOut}
+              onFeedback={() => setFeedbackOpen(true)}
+            />
           </div>
 
-          <p className="mt-4 text-sm text-muted-foreground">
-            Access is currently provided after a demo and onboarding session.
-          </p>
-        </div>
-
-        <div className="rounded-3xl border bg-card p-4 shadow-xl">
-          <div className="rounded-2xl border bg-muted/30 p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <p className="font-semibold">Today’s Operations</p>
-                <p className="text-sm text-muted-foreground">
-                  Live overview for duty managers
-                </p>
-              </div>
-              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
-                Active
-              </span>
+          <main className="flex-1 px-4 py-6 print:p-0 md:px-8 md:py-10">
+            <div className="mx-auto max-w-6xl print:max-w-none">
+              <Outlet />
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MiniStat label="In-house guests" value="18" />
-              <MiniStat label="VIP guests" value="2" />
-              <MiniStat label="Checklists" value="34" />
-            </div>
-
-            <div className="mt-4 space-y-3">
-              <PreviewRow
-                title="Spa Suite · Mrs Taylor"
-                detail="VIP guest · Dietary notes added"
-              />
-              <PreviewRow
-                title="Room inspection"
-                detail="Completed by Housekeeping"
-              />
-              <PreviewRow
-                title="Evening handover"
-                detail="Submitted by Duty Manager"
-              />
-            </div>
-          </div>
+          </main>
         </div>
-      </section>
+      </div>
 
-      <section className="border-y bg-card/50">
-        <div className="mx-auto grid max-w-7xl gap-4 px-4 py-10 sm:grid-cols-3">
-          <Benefit text="Replace paper checklists" />
-          <Benefit text="Keep shift notes organised" />
-          <Benefit text="Give managers better visibility" />
-        </div>
-      </section>
+      <FeedbackModal open={feedbackOpen} setOpen={setFeedbackOpen} />
+    </div>
+  );
+}
 
-      <section className="mx-auto max-w-7xl px-4 py-20">
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold tracking-tight">
-            Everything your operations team needs day to day.
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            Designed around practical hospitality workflows, not generic task
-            management.
-          </p>
-        </div>
+function getNavItems(isPlatformAdmin: boolean) {
+  const items = [
+    {
+      to: "/dashboard",
+      icon: <LayoutDashboard className="h-5 w-5" />,
+      label: "Dashboard",
+    },
+    {
+      to: "/in-house",
+      icon: <Hotel className="h-5 w-5" />,
+      label: "In-House Daily",
+    },
+    {
+      to: "/forms",
+      icon: <ClipboardList className="h-5 w-5" />,
+      label: "Forms",
+    },
+    {
+      to: "/submissions",
+      icon: <ClipboardCheck className="h-5 w-5" />,
+      label: "Submissions",
+    },
+    {
+      to: "/handovers",
+      icon: <ClipboardCheck className="h-5 w-5" />,
+      label: "Handovers",
+    },
+    {
+      to: "/rooms",
+      icon: <BedDouble className="h-5 w-5" />,
+      label: "Rooms",
+    },
+    {
+      to: "/team",
+      icon: <Users2 className="h-5 w-5" />,
+      label: "Team",
+    },
+    {
+      to: "/departments",
+      icon: <Building2 className="h-5 w-5" />,
+      label: "Departments",
+    },
+  ];
 
-        <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          <FeatureCard
-            icon={<Hotel className="h-5 w-5" />}
-            title="In-House Daily"
-            description="Track occupied rooms, new guests, VIPs, activities, dietary information and housekeeping requests."
-          />
+  if (isPlatformAdmin) {
+    items.push({
+      to: "/platform/companies",
+      icon: <Shield className="h-5 w-5" />,
+      label: "Platform",
+    });
+  }
 
-          <FeatureCard
-            icon={<ClipboardList className="h-5 w-5" />}
-            title="Forms & Checklists"
-            description="Create operational checklists for rooms, departments, inspections and daily tasks."
-          />
+  return items;
+}
 
-          <FeatureCard
-            icon={<ClipboardCheck className="h-5 w-5" />}
-            title="Completed Records"
-            description="View submitted forms, print reports and keep completed operational records in one place."
-          />
+function Header({
+  mobileMenuOpen,
+  setMobileMenuOpen,
+  onSignOut,
+  onFeedback,
+}: {
+  mobileMenuOpen: boolean;
+  setMobileMenuOpen: (value: boolean) => void;
+  onSignOut: () => void;
+  onFeedback: () => void;
+}) {
+  const { data } = useMembership();
 
-          <FeatureCard
-            icon={<ShieldCheck className="h-5 w-5" />}
-            title="Duty Manager Handovers"
-            description="Record guest issues, incidents, maintenance notes, staffing problems and outstanding tasks."
-          />
+  return (
+    <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="flex h-14 items-center justify-between px-4 md:px-8">
+        <div className="flex items-center gap-3">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="md:hidden"
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </Button>
 
-          <FeatureCard
-            icon={<Users2 className="h-5 w-5" />}
-            title="Team & Roles"
-            description="Invite staff, assign roles and organise users by department."
-          />
-
-          <FeatureCard
-            icon={<Building2 className="h-5 w-5" />}
-            title="Departments & Rooms"
-            description="Structure the workspace around your actual property, rooms and operational teams."
-          />
-        </div>
-      </section>
-
-      <section className="bg-primary text-primary-foreground">
-        <div className="mx-auto max-w-7xl px-4 py-20">
-          <div className="max-w-2xl">
-            <h2 className="text-3xl font-semibold tracking-tight">
-              Built for teams that currently rely on spreadsheets, WhatsApp and
-              paper.
-            </h2>
-            <p className="mt-4 text-primary-foreground/80">
-              StayOps gives small hospitality teams a simple system to manage
-              daily operations without needing complex enterprise software.
+          <div>
+            <p className="text-sm font-medium">
+              {data?.company?.name ?? "StayOps"}
+            </p>
+            <p className="hidden text-xs text-muted-foreground sm:block">
+              Hospitality operations dashboard
             </p>
           </div>
         </div>
-      </section>
 
-      <section className="mx-auto max-w-7xl px-4 py-20">
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-semibold tracking-tight">
-            Simple early-access pricing.
-          </h2>
-          <p className="mt-3 text-muted-foreground">
-            Pricing is flexible during early access and depends on property size,
-            setup requirements and support needs.
-          </p>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={onFeedback}>
+            <MessageSquare className="mr-1 h-4 w-4" />
+            <span className="hidden sm:inline">Feedback</span>
+          </Button>
+
+          <Button size="sm" variant="ghost" onClick={onSignOut}>
+            <LogOut className="mr-1 h-4 w-4" />
+            <span className="hidden sm:inline">Sign out</span>
+          </Button>
         </div>
-
-        <div className="mt-10 grid gap-4 md:grid-cols-3">
-          <PricingCard
-            title="Founding Partner"
-            price="Custom"
-            description="For early clients helping shape StayOps."
-            features={[
-              "Preferential pricing",
-              "Setup support",
-              "Direct feedback channel",
-              "Early feature access",
-            ]}
-            highlighted
-          />
-
-          <PricingCard
-            title="Small Property"
-            price="From £49/mo"
-            description="For small retreats, boutique hotels and accommodation teams."
-            features={[
-              "In-House Daily",
-              "Forms & Checklists",
-              "Handovers",
-              "Team roles",
-            ]}
-          />
-
-          <PricingCard
-            title="Multi-Team Operations"
-            price="Custom"
-            description="For larger teams or properties needing more support."
-            features={[
-              "Larger team setup",
-              "Priority support",
-              "Operational reports",
-              "Custom onboarding",
-            ]}
-          />
-        </div>
-      </section>
-
-      <section className="border-t">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-16 text-center">
-          <h2 className="text-3xl font-semibold tracking-tight">
-            Ready to simplify your daily operations?
-          </h2>
-          <p className="mx-auto max-w-xl text-muted-foreground">
-            Request a demo and see how StayOps can fit your team’s daily
-            hospitality workflows.
-          </p>
-
-          <div className="mt-4 flex justify-center gap-3">
-            <Button asChild size="lg">
-              <Link to="/demo-request">Request demo</Link>
-            </Button>
-
-            <Button asChild size="lg" variant="outline">
-              <Link to="/login">Client login</Link>
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t py-6">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} StayOps. All rights reserved.</p>
-          <p>Hospitality operations platform.</p>
-        </div>
-      </footer>
-    </main>
-  );
-}
-
-function MiniStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border bg-background p-3">
-      <p className="text-2xl font-semibold">{value}</p>
-      <p className="text-xs text-muted-foreground">{label}</p>
-    </div>
-  );
-}
-
-function PreviewRow({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="rounded-xl border bg-background p-3">
-      <p className="font-medium">{title}</p>
-      <p className="text-sm text-muted-foreground">{detail}</p>
-    </div>
-  );
-}
-
-function Benefit({ text }: { text: string }) {
-  return (
-    <div className="flex items-center gap-2 text-sm font-medium">
-      <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-      {text}
-    </div>
-  );
-}
-
-function FeatureCard({
-  icon,
-  title,
-  description,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}) {
-  return (
-    <div className="rounded-2xl border bg-card p-6 shadow-sm">
-      <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-        {icon}
       </div>
-      <h3 className="font-semibold">{title}</h3>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+    </header>
+  );
+}
+
+function MobileMenu({
+  open,
+  setOpen,
+  onSignOut,
+  onFeedback,
+}: {
+  open: boolean;
+  setOpen: (value: boolean) => void;
+  onSignOut: () => void;
+  onFeedback: () => void;
+}) {
+  const { data } = useMembership();
+
+  if (!open) return null;
+
+  const navItems = getNavItems(Boolean(data?.isPlatformAdmin));
+
+  return (
+    <div className="fixed inset-0 z-30 md:hidden">
+      <button
+        type="button"
+        aria-label="Close menu"
+        className="absolute inset-0 bg-black/40"
+        onClick={() => setOpen(false)}
+      />
+
+      <aside className="absolute left-0 top-0 h-full w-72 border-r bg-background shadow-xl">
+        <div className="flex h-14 items-center justify-between border-b px-4">
+          <Link
+            to="/dashboard"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2 font-semibold tracking-tight"
+          >
+            <img
+              src="/logo.png?v=2"
+              alt="StayOps"
+              className="h-9 w-9 shrink-0 rounded-md object-contain"
+            />
+
+            <div className="leading-tight">
+              <p className="text-base font-semibold tracking-tight">StayOps</p>
+
+              {data?.company && (
+                <p className="text-xs font-normal text-muted-foreground">
+                  {data.company.name}
+                </p>
+              )}
+            </div>
+          </Link>
+
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={() => setOpen(false)}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <nav className="space-y-1 p-3">
+          {navItems.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              activeProps={{
+                className:
+                  "flex items-center gap-3 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground",
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </Link>
+          ))}
+        </nav>
+
+        <div className="absolute bottom-0 left-0 right-0 space-y-2 border-t p-3">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            onClick={() => {
+              setOpen(false);
+              onFeedback();
+            }}
+          >
+            <MessageSquare className="mr-2 h-4 w-4" />
+            Feedback
+          </Button>
+
+          <div className="space-y-1 px-1 text-xs text-muted-foreground">
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
+              Terms & Conditions
+            </Link>
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+              Cookie Policy
+            </Link>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full justify-start"
+            onClick={onSignOut}
+          >
+            <LogOut className="mr-2 h-4 w-4" />
+            Sign out
+          </Button>
+        </div>
+      </aside>
     </div>
   );
 }
 
-function PricingCard({
-  title,
-  price,
-  description,
-  features,
-  highlighted,
+function Sidebar({
+  collapsed,
+  setCollapsed,
+  onFeedback,
 }: {
-  title: string;
-  price: string;
-  description: string;
-  features: string[];
-  highlighted?: boolean;
+  collapsed: boolean;
+  setCollapsed: (value: boolean) => void;
+  onFeedback: () => void;
 }) {
+  const { data } = useMembership();
+  const navItems = getNavItems(Boolean(data?.isPlatformAdmin));
+
   return (
-    <div
-      className={`rounded-2xl border p-6 shadow-sm ${
-        highlighted ? "bg-primary text-primary-foreground" : "bg-card"
+    <aside
+      className={`sticky top-0 hidden h-screen shrink-0 border-r bg-background md:flex md:flex-col ${
+        collapsed ? "w-20" : "w-64"
       }`}
     >
-      <h3 className="font-semibold">{title}</h3>
-      <p className="mt-3 text-3xl font-semibold">{price}</p>
-      <p
-        className={`mt-2 text-sm ${
-          highlighted ? "text-primary-foreground/80" : "text-muted-foreground"
-        }`}
-      >
-        {description}
-      </p>
+      <div className="flex h-14 items-center justify-between gap-2 border-b px-3">
+        <Link
+          to="/dashboard"
+          className="flex min-w-0 items-center gap-2 font-semibold tracking-tight"
+        >
+          <img
+            src="/logo.png?v=2"
+            alt="StayOps"
+            className="h-9 w-9 shrink-0 rounded-md object-contain"
+          />
 
-      <ul className="mt-6 space-y-3 text-sm">
-        {features.map((feature) => (
-          <li key={feature} className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            {feature}
-          </li>
+          {!collapsed && (
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-base font-semibold tracking-tight">
+                StayOps
+              </p>
+
+              {data?.company && (
+                <p className="truncate text-xs font-normal text-muted-foreground">
+                  {data.company.name}
+                </p>
+              )}
+            </div>
+          )}
+        </Link>
+
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="shrink-0"
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <Menu className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <nav className="flex-1 space-y-1 p-3">
+        {navItems.map((item) => (
+          <SidebarItem
+            key={item.to}
+            to={item.to}
+            icon={item.icon}
+            label={item.label}
+            collapsed={collapsed}
+          />
         ))}
-      </ul>
+      </nav>
+
+      <div className="space-y-3 border-t p-3">
+        <Button
+          type="button"
+          variant="outline"
+          className={`w-full ${collapsed ? "justify-center px-0" : "justify-start"}`}
+          onClick={onFeedback}
+        >
+          <MessageSquare className={collapsed ? "h-4 w-4" : "mr-2 h-4 w-4"} />
+          {!collapsed && "Feedback"}
+        </Button>
+
+        {!collapsed && (
+          <div className="space-y-1 px-1 text-xs text-muted-foreground">
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
+              Terms & Conditions
+            </Link>
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+              Cookie Policy
+            </Link>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function SidebarItem({
+  to,
+  icon,
+  label,
+  collapsed,
+}: {
+  to: string;
+  icon: React.ReactNode;
+  label: string;
+  collapsed: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      className={`flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground ${
+        collapsed ? "justify-center" : ""
+      }`}
+      activeProps={{
+        className: `flex items-center gap-3 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground ${
+          collapsed ? "justify-center" : ""
+        }`,
+      }}
+    >
+      <span className="shrink-0">{icon}</span>
+      {!collapsed && <span>{label}</span>}
+    </Link>
+  );
+}
+
+function FeedbackModal({
+  open,
+  setOpen,
+}: {
+  open: boolean;
+  setOpen: (value: boolean) => void;
+}) {
+  const { data } = useMembership();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submitFeedback = async (e: FormEvent) => {
+    e.preventDefault();
+
+    if (message.trim().length < 5) {
+      toast.error("Please enter a little more detail.");
+      return;
+    }
+
+    setBusy(true);
+
+    try {
+      const { error } = await supabase.functions.invoke("send-feedback", {
+        body: {
+          message: message.trim(),
+          pageUrl: window.location.href,
+          companyId: data?.company?.id ?? null,
+          companyName: data?.company?.name ?? null,
+          userName: data?.profile?.full_name ?? null,
+          userEmail: data?.profile?.email ?? null,
+        },
+      });
+
+      if (error) throw error;
+
+      toast.success("Feedback sent. Thank you.");
+      setMessage("");
+      setOpen(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 print:hidden">
+      <button
+        type="button"
+        aria-label="Close feedback"
+        className="absolute inset-0 bg-black/40"
+        onClick={() => setOpen(false)}
+      />
+
+      <div className="relative w-full max-w-lg rounded-xl border bg-background p-5 shadow-xl">
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold">Send feedback</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Report a bug, suggest an improvement, or tell us what could work
+              better.
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={() => setOpen(false)}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <form onSubmit={submitFeedback} className="space-y-4">
+          <Textarea
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={6}
+            placeholder="Write your feedback here..."
+          />
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+
+            <Button type="submit" disabled={busy}>
+              {busy ? "Sending..." : "Send feedback"}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
