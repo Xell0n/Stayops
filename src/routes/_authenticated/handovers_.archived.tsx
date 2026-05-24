@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/card";
 import { toast } from "sonner";
 
-export const Route = createFileRoute("/_authenticated/handovers/archived")({
+export const Route = createFileRoute("/_authenticated/handovers_/archived")({
   component: ArchivedHandoversPage,
 });
 
