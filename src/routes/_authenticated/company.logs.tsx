@@ -1,4 +1,5 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
@@ -9,6 +10,29 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Activity,
+  Archive,
+  CheckCircle2,
+  FileText,
+  RotateCcw,
+  Search,
+  Shield,
+  Trash2,
+  UserCog,
+  UserMinus,
+  UserPlus,
+  Users,
+} from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/company/logs")({
   component: CompanyLogsPage,
@@ -29,13 +53,21 @@ function CompanyLogsPage() {
   const { data: membership, isLoading: membershipLoading } = useMembership();
   const companyId = membership?.company?.id;
 
+  const [search, setSearch] = useState("");
+  const [actionFilter, setActionFilter] = useState("all");
+
   const isAdmin = hasRole(
     membership?.roles ?? [],
     "platform_admin",
     "company_admin",
   );
 
-  const { data: logs = [], isLoading } = useQuery<AuditLog[]>({
+  const {
+    data: logs = [],
+    isLoading,
+    isError,
+    error,
+  } = useQuery<AuditLog[]>({
     queryKey: ["company-audit-logs", companyId],
     enabled: !!companyId && isAdmin,
     queryFn: async () => {
@@ -50,9 +82,38 @@ function CompanyLogsPage() {
 
       if (error) throw error;
 
-      return data;
+      return data ?? [];
     },
   });
+
+  const actionOptions = useMemo(() => {
+    return Array.from(new Set(logs.map((log) => log.action))).sort();
+  }, [logs]);
+
+  const filteredLogs = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    return logs.filter((log) => {
+      const matchesAction =
+        actionFilter === "all" || log.action === actionFilter;
+
+      const searchableText = [
+        log.action,
+        log.actor_name,
+        log.actor_email,
+        log.target_type,
+        log.target_name,
+        log.details ? JSON.stringify(log.details) : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      const matchesSearch = !query || searchableText.includes(query);
+
+      return matchesAction && matchesSearch;
+    });
+  }, [logs, search, actionFilter]);
 
   if (membershipLoading) {
     return <div className="text-muted-foreground">Loading…</div>;
@@ -68,98 +129,118 @@ function CompanyLogsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Company logs
-        </h1>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10">
+            <Shield className="h-5 w-5 text-primary" />
+          </div>
 
-        <p className="text-sm text-muted-foreground">
-          Recent admin and operational activity for{" "}
-          {membership.company.name}.
-        </p>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Company logs
+            </h1>
+
+            <p className="text-sm text-muted-foreground">
+              Recent admin and operational activity for{" "}
+              <span className="font-medium text-foreground">
+                {membership.company.name}
+              </span>
+              .
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <SummaryCard
+          title="Total logs"
+          value={logs.length}
+          description="Latest 100 records"
+        />
+
+        <SummaryCard
+          title="Visible now"
+          value={filteredLogs.length}
+          description="After filters"
+        />
+
+        <SummaryCard
+          title="Action types"
+          value={actionOptions.length}
+          description="Different activity categories"
+        />
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Activity log</CardTitle>
+        <CardHeader className="space-y-4">
+          <div>
+            <CardTitle>Activity log</CardTitle>
 
-          <CardDescription>
-            Shows recent important actions inside this company workspace.
-          </CardDescription>
+            <CardDescription>
+              A clear timeline of important activity inside this company
+              workspace.
+            </CardDescription>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-[1fr_240px]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by user, action, target, or details..."
+                className="pl-9"
+              />
+            </div>
+
+            <Select value={actionFilter} onValueChange={setActionFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Filter by action" />
+              </SelectTrigger>
+
+              <SelectContent>
+                <SelectItem value="all">All actions</SelectItem>
+
+                {actionOptions.map((action) => (
+                  <SelectItem key={action} value={action}>
+                    {formatAction(action)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading logs...
-            </p>
-          ) : logs.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-8 text-center">
-              <p className="font-medium">No logs yet</p>
+            <LogsLoadingState />
+          ) : isError ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6">
+              <p className="font-medium text-destructive">
+                Unable to load company logs
+              </p>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Actions will appear here once admins start using the system.
+                {error instanceof Error
+                  ? error.message
+                  : "Please try again later."}
+              </p>
+            </div>
+          ) : logs.length === 0 ? (
+            <EmptyLogsState />
+          ) : filteredLogs.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-8 text-center">
+              <p className="font-medium">No matching logs</p>
+
+              <p className="mt-1 text-sm text-muted-foreground">
+                Try changing the search text or action filter.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-xl border bg-card p-4 shadow-sm"
-                >
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <p className="font-semibold">
-                        {formatAction(log.action)}
-                      </p>
-
-                      <p className="text-sm text-muted-foreground">
-                        {log.actor_name ||
-                          log.actor_email ||
-                          "Unknown user"}
-
-                        {log.target_name
-                          ? ` → ${log.target_name}`
-                          : ""}
-                      </p>
-
-                      {log.target_type && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Target: {log.target_type}
-                        </p>
-                      )}
-                    </div>
-
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(log.created_at).toLocaleString()}
-                    </p>
-                  </div>
-
-                  {log.details &&
-                    Object.keys(log.details).length > 0 && (
-                      <div className="mt-3 rounded-lg bg-muted/60 p-3">
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {Object.entries(log.details).map(
-                            ([key, value]) => (
-                              <div
-                                key={key}
-                                className="rounded-md border bg-background px-3 py-2"
-                              >
-                                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                                  {formatDetailKey(key)}
-                                </p>
-
-                                <p className="mt-1 text-sm font-medium">
-                                  {formatDetailValue(value)}
-                                </p>
-                              </div>
-                            ),
-                          )}
-                        </div>
-                      </div>
-                    )}
-                </div>
+              {filteredLogs.map((log) => (
+                <LogItem key={log.id} log={log} />
               ))}
             </div>
           )}
@@ -169,16 +250,254 @@ function CompanyLogsPage() {
   );
 }
 
+function SummaryCard({
+  title,
+  value,
+  description,
+}: {
+  title: string;
+  value: number;
+  description: string;
+}) {
+  return (
+    <Card>
+      <CardContent className="p-5">
+        <p className="text-sm text-muted-foreground">{title}</p>
+
+        <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
+
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function LogItem({ log }: { log: AuditLog }) {
+  const config = getActionConfig(log.action);
+  const Icon = config.icon;
+
+  const actor = log.actor_name || log.actor_email || "Unknown user";
+  const actorSubtext =
+    log.actor_name && log.actor_email ? log.actor_email : "System activity";
+
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex gap-3">
+          <div className={`mt-0.5 rounded-xl p-2 ${config.iconClass}`}>
+            <Icon className="h-4 w-4" />
+          </div>
+
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold leading-none">
+                {formatAction(log.action)}
+              </p>
+
+              <Badge variant={config.badgeVariant}>{config.label}</Badge>
+            </div>
+
+            <div className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide">
+                  Performed by
+                </p>
+
+                <p className="mt-0.5 font-medium text-foreground">{actor}</p>
+
+                <p className="text-xs">{actorSubtext}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wide">
+                  Target
+                </p>
+
+                <p className="mt-0.5 font-medium text-foreground">
+                  {log.target_name || "No specific target"}
+                </p>
+
+                <p className="text-xs">
+                  {log.target_type
+                    ? formatDetailKey(log.target_type)
+                    : "General activity"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="shrink-0 text-left lg:text-right">
+          <p className="text-sm font-medium">{formatDate(log.created_at)}</p>
+
+          <p className="text-xs text-muted-foreground">
+            {formatRelativeTime(log.created_at)}
+          </p>
+        </div>
+      </div>
+
+      {log.details && Object.keys(log.details).length > 0 && (
+        <div className="mt-4 rounded-lg bg-muted/60 p-3">
+          <p className="mb-3 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Details
+          </p>
+
+          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {Object.entries(log.details).map(([key, value]) => (
+              <div
+                key={key}
+                className="rounded-md border bg-background px-3 py-2"
+              >
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {formatDetailKey(key)}
+                </p>
+
+                <p className="mt-1 break-words text-sm font-medium">
+                  {formatDetailValue(value)}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LogsLoadingState() {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div
+          key={index}
+          className="h-28 animate-pulse rounded-xl border bg-muted/40"
+        />
+      ))}
+    </div>
+  );
+}
+
+function EmptyLogsState() {
+  return (
+    <div className="rounded-lg border border-dashed p-8 text-center">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-muted">
+        <Activity className="h-5 w-5 text-muted-foreground" />
+      </div>
+
+      <p className="mt-4 font-medium">No logs yet</p>
+
+      <p className="mt-1 text-sm text-muted-foreground">
+        Important actions will appear here once admins start using the system.
+      </p>
+    </div>
+  );
+}
+
+function getActionConfig(action: string): {
+  label: string;
+  icon: typeof Activity;
+  iconClass: string;
+  badgeVariant: "default" | "secondary" | "destructive" | "outline";
+} {
+  if (action.includes("invite")) {
+    return {
+      label: "Invitation",
+      icon: UserPlus,
+      iconClass: "bg-blue-500/10 text-blue-600",
+      badgeVariant: "secondary",
+    };
+  }
+
+  if (action.includes("deactivated")) {
+    return {
+      label: "User access",
+      icon: UserMinus,
+      iconClass: "bg-orange-500/10 text-orange-600",
+      badgeVariant: "outline",
+    };
+  }
+
+  if (action.includes("reactivated")) {
+    return {
+      label: "User access",
+      icon: CheckCircle2,
+      iconClass: "bg-green-500/10 text-green-600",
+      badgeVariant: "secondary",
+    };
+  }
+
+  if (action.includes("role")) {
+    return {
+      label: "Permission",
+      icon: UserCog,
+      iconClass: "bg-purple-500/10 text-purple-600",
+      badgeVariant: "secondary",
+    };
+  }
+
+  if (action.includes("department")) {
+    return {
+      label: "Team",
+      icon: Users,
+      iconClass: "bg-indigo-500/10 text-indigo-600",
+      badgeVariant: "outline",
+    };
+  }
+
+  if (action.includes("archived")) {
+    return {
+      label: "Archive",
+      icon: Archive,
+      iconClass: "bg-yellow-500/10 text-yellow-700",
+      badgeVariant: "outline",
+    };
+  }
+
+  if (action.includes("restored")) {
+    return {
+      label: "Restore",
+      icon: RotateCcw,
+      iconClass: "bg-green-500/10 text-green-600",
+      badgeVariant: "secondary",
+    };
+  }
+
+  if (action.includes("deleted")) {
+    return {
+      label: "Deletion",
+      icon: Trash2,
+      iconClass: "bg-red-500/10 text-red-600",
+      badgeVariant: "destructive",
+    };
+  }
+
+  if (action.includes("form")) {
+    return {
+      label: "Form",
+      icon: FileText,
+      iconClass: "bg-slate-500/10 text-slate-600",
+      badgeVariant: "outline",
+    };
+  }
+
+  return {
+    label: "Activity",
+    icon: Activity,
+    iconClass: "bg-muted text-muted-foreground",
+    badgeVariant: "outline",
+  };
+}
+
 function formatAction(action: string) {
   const map: Record<string, string> = {
-    invite_sent: "Invite Sent",
-    user_deactivated: "User Deactivated",
-    user_reactivated: "User Reactivated",
-    role_changed: "Role Changed",
-    department_changed: "Department Changed",
-    form_archived: "Form Archived",
-    form_restored: "Form Restored",
-    form_deleted: "Form Deleted",
+    invite_sent: "Invite sent",
+    user_deactivated: "User deactivated",
+    user_reactivated: "User reactivated",
+    role_changed: "Role changed",
+    department_changed: "Department changed",
+    form_archived: "Form archived",
+    form_restored: "Form restored",
+    form_deleted: "Form deleted",
   };
 
   return (
@@ -206,9 +525,49 @@ function formatDetailValue(value: unknown) {
     return value ? "Yes" : "No";
   }
 
+  if (Array.isArray(value)) {
+    return value.length ? value.map(formatDetailValue).join(", ") : "None";
+  }
+
   if (typeof value === "object") {
-    return JSON.stringify(value);
+    try {
+      return JSON.stringify(value, null, 2);
+    } catch {
+      return "Unable to display value";
+    }
   }
 
   return String(value);
+}
+
+function formatDate(date: string) {
+  return new Date(date).toLocaleString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatRelativeTime(date: string) {
+  const createdAt = new Date(date).getTime();
+  const now = Date.now();
+  const diffInSeconds = Math.floor((now - createdAt) / 1000);
+
+  if (diffInSeconds < 60) return "Just now";
+
+  const diffInMinutes = Math.floor(diffInSeconds / 60);
+  if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
+
+  const diffInHours = Math.floor(diffInMinutes / 60);
+  if (diffInHours < 24) return `${diffInHours}h ago`;
+
+  const diffInDays = Math.floor(diffInHours / 24);
+  if (diffInDays < 7) return `${diffInDays}d ago`;
+
+  const diffInWeeks = Math.floor(diffInDays / 7);
+  if (diffInWeeks < 5) return `${diffInWeeks}w ago`;
+
+  return "Older activity";
 }
