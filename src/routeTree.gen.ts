@@ -32,6 +32,7 @@ import { Route as AuthenticatedFormsIndexRouteImport } from './routes/_authentic
 import { Route as AuthenticatedTeamDeactivatedRouteImport } from './routes/_authenticated/team_.deactivated'
 import { Route as AuthenticatedSubmissionsSubmissionIdRouteImport } from './routes/_authenticated/submissions.$submissionId'
 import { Route as AuthenticatedPlatformCompaniesRouteImport } from './routes/_authenticated/platform.companies'
+import { Route as AuthenticatedHandoversArchivedRouteImport } from './routes/_authenticated/handovers.archived'
 import { Route as AuthenticatedFormsNewRouteImport } from './routes/_authenticated/forms.new'
 import { Route as AuthenticatedCompanyLogsRouteImport } from './routes/_authenticated/company.logs'
 import { Route as AuthenticatedFormsFormIdEditRouteImport } from './routes/_authenticated/forms.$formId.edit'
@@ -157,6 +158,12 @@ const AuthenticatedPlatformCompaniesRoute =
     path: '/platform/companies',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedHandoversArchivedRoute =
+  AuthenticatedHandoversArchivedRouteImport.update({
+    id: '/archived',
+    path: '/archived',
+    getParentRoute: () => AuthenticatedHandoversRoute,
+  } as any)
 const AuthenticatedFormsNewRoute = AuthenticatedFormsNewRouteImport.update({
   id: '/new',
   path: '/new',
@@ -192,7 +199,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/departments': typeof AuthenticatedDepartmentsRoute
   '/forms': typeof AuthenticatedFormsRouteWithChildren
-  '/handovers': typeof AuthenticatedHandoversRoute
+  '/handovers': typeof AuthenticatedHandoversRouteWithChildren
   '/in-house': typeof AuthenticatedInHouseRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/rooms': typeof AuthenticatedRoomsRoute
@@ -201,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/invite/$token': typeof InviteTokenRoute
   '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
+  '/handovers/archived': typeof AuthenticatedHandoversArchivedRoute
   '/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
   '/team/deactivated': typeof AuthenticatedTeamDeactivatedRoute
@@ -219,7 +227,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/departments': typeof AuthenticatedDepartmentsRoute
-  '/handovers': typeof AuthenticatedHandoversRoute
+  '/handovers': typeof AuthenticatedHandoversRouteWithChildren
   '/in-house': typeof AuthenticatedInHouseRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/rooms': typeof AuthenticatedRoomsRoute
@@ -227,6 +235,7 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
+  '/handovers/archived': typeof AuthenticatedHandoversArchivedRoute
   '/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
   '/team/deactivated': typeof AuthenticatedTeamDeactivatedRoute
@@ -248,7 +257,7 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/departments': typeof AuthenticatedDepartmentsRoute
   '/_authenticated/forms': typeof AuthenticatedFormsRouteWithChildren
-  '/_authenticated/handovers': typeof AuthenticatedHandoversRoute
+  '/_authenticated/handovers': typeof AuthenticatedHandoversRouteWithChildren
   '/_authenticated/in-house': typeof AuthenticatedInHouseRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
@@ -257,6 +266,7 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/_authenticated/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/_authenticated/forms/new': typeof AuthenticatedFormsNewRoute
+  '/_authenticated/handovers/archived': typeof AuthenticatedHandoversArchivedRoute
   '/_authenticated/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/_authenticated/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
   '/_authenticated/team_/deactivated': typeof AuthenticatedTeamDeactivatedRoute
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/company/logs'
     | '/forms/new'
+    | '/handovers/archived'
     | '/platform/companies'
     | '/submissions/$submissionId'
     | '/team/deactivated'
@@ -313,6 +324,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/company/logs'
     | '/forms/new'
+    | '/handovers/archived'
     | '/platform/companies'
     | '/submissions/$submissionId'
     | '/team/deactivated'
@@ -342,6 +354,7 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/_authenticated/company/logs'
     | '/_authenticated/forms/new'
+    | '/_authenticated/handovers/archived'
     | '/_authenticated/platform/companies'
     | '/_authenticated/submissions/$submissionId'
     | '/_authenticated/team_/deactivated'
@@ -526,6 +539,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPlatformCompaniesRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/handovers/archived': {
+      id: '/_authenticated/handovers/archived'
+      path: '/archived'
+      fullPath: '/handovers/archived'
+      preLoaderRoute: typeof AuthenticatedHandoversArchivedRouteImport
+      parentRoute: typeof AuthenticatedHandoversRoute
+    }
     '/_authenticated/forms/new': {
       id: '/_authenticated/forms/new'
       path: '/new'
@@ -574,6 +594,20 @@ const AuthenticatedFormsRouteChildren: AuthenticatedFormsRouteChildren = {
 const AuthenticatedFormsRouteWithChildren =
   AuthenticatedFormsRoute._addFileChildren(AuthenticatedFormsRouteChildren)
 
+interface AuthenticatedHandoversRouteChildren {
+  AuthenticatedHandoversArchivedRoute: typeof AuthenticatedHandoversArchivedRoute
+}
+
+const AuthenticatedHandoversRouteChildren: AuthenticatedHandoversRouteChildren =
+  {
+    AuthenticatedHandoversArchivedRoute: AuthenticatedHandoversArchivedRoute,
+  }
+
+const AuthenticatedHandoversRouteWithChildren =
+  AuthenticatedHandoversRoute._addFileChildren(
+    AuthenticatedHandoversRouteChildren,
+  )
+
 interface AuthenticatedSubmissionsRouteChildren {
   AuthenticatedSubmissionsSubmissionIdRoute: typeof AuthenticatedSubmissionsSubmissionIdRoute
   AuthenticatedSubmissionsIndexRoute: typeof AuthenticatedSubmissionsIndexRoute
@@ -595,7 +629,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDepartmentsRoute: typeof AuthenticatedDepartmentsRoute
   AuthenticatedFormsRoute: typeof AuthenticatedFormsRouteWithChildren
-  AuthenticatedHandoversRoute: typeof AuthenticatedHandoversRoute
+  AuthenticatedHandoversRoute: typeof AuthenticatedHandoversRouteWithChildren
   AuthenticatedInHouseRoute: typeof AuthenticatedInHouseRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
@@ -610,7 +644,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDepartmentsRoute: AuthenticatedDepartmentsRoute,
   AuthenticatedFormsRoute: AuthenticatedFormsRouteWithChildren,
-  AuthenticatedHandoversRoute: AuthenticatedHandoversRoute,
+  AuthenticatedHandoversRoute: AuthenticatedHandoversRouteWithChildren,
   AuthenticatedInHouseRoute: AuthenticatedInHouseRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
