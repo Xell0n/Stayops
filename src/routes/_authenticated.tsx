@@ -5,9 +5,9 @@ import {
   Outlet,
   useRouter,
 } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { useMembership } from "@/hooks/use-membership";
+import { hasRole, useMembership } from "@/hooks/use-membership";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -134,7 +134,15 @@ function AuthenticatedLayout() {
   );
 }
 
-function getNavItems(isPlatformAdmin: boolean, isCompanyAdmin: boolean) {
+function getNavItems({
+  isPlatformAdmin,
+  isCompanyAdmin,
+  canViewHandover,
+}: {
+  isPlatformAdmin: boolean;
+  isCompanyAdmin: boolean;
+  canViewHandover: boolean;
+}) {
   const items = [
     {
       to: "/dashboard",
@@ -156,11 +164,15 @@ function getNavItems(isPlatformAdmin: boolean, isCompanyAdmin: boolean) {
       icon: <ClipboardCheck className="h-5 w-5" />,
       label: "Submissions",
     },
-    {
-      to: "/handovers",
-      icon: <ClipboardCheck className="h-5 w-5" />,
-      label: "Handovers",
-    },
+    ...(canViewHandover
+      ? [
+          {
+            to: "/handovers",
+            icon: <ClipboardCheck className="h-5 w-5" />,
+            label: "Handovers",
+          },
+        ]
+      : []),
     {
       to: "/rooms",
       icon: <BedDouble className="h-5 w-5" />,
@@ -195,6 +207,14 @@ function getNavItems(isPlatformAdmin: boolean, isCompanyAdmin: boolean) {
   }
 
   return items;
+}
+
+function userCanViewHandover(data: ReturnType<typeof useMembership>["data"]) {
+  return (
+    Boolean(data?.isPlatformAdmin) ||
+    Boolean(data?.isCompanyAdmin) ||
+    hasRole(data?.roles ?? [], "manager")
+  );
 }
 
 function Header({
@@ -269,10 +289,11 @@ function MobileMenu({
 
   if (!open) return null;
 
-  const navItems = getNavItems(
-    Boolean(data?.isPlatformAdmin),
-    Boolean(data?.isCompanyAdmin),
-  );
+  const navItems = getNavItems({
+    isPlatformAdmin: Boolean(data?.isPlatformAdmin),
+    isCompanyAdmin: Boolean(data?.isCompanyAdmin),
+    canViewHandover: userCanViewHandover(data),
+  });
 
   return (
     <div className="fixed inset-0 z-30 md:hidden">
@@ -398,10 +419,11 @@ function Sidebar({
 }) {
   const { data } = useMembership();
 
-  const navItems = getNavItems(
-    Boolean(data?.isPlatformAdmin),
-    Boolean(data?.isCompanyAdmin),
-  );
+  const navItems = getNavItems({
+    isPlatformAdmin: Boolean(data?.isPlatformAdmin),
+    isCompanyAdmin: Boolean(data?.isCompanyAdmin),
+    canViewHandover: userCanViewHandover(data),
+  });
 
   return (
     <aside
@@ -509,7 +531,7 @@ function SidebarItem({
   collapsed,
 }: {
   to: string;
-  icon: React.ReactNode;
+  icon: ReactNode;
   label: string;
   collapsed: boolean;
 }) {
