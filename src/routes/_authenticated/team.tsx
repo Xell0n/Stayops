@@ -3,6 +3,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useMembership, hasRole, type AppRole } from "@/hooks/use-membership";
+import { createCompanyAuditLog } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -140,6 +141,8 @@ function TeamPage() {
       return;
     }
 
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+
     setBusy(true);
 
     try {
@@ -147,7 +150,7 @@ function TeamPage() {
         .from("invitations")
         .insert({
           company_id: companyId,
-          email: inviteEmail.trim().toLowerCase(),
+          email: cleanEmail,
           role: inviteRole,
           department_id: inviteDepartmentId || null,
         })
@@ -162,7 +165,7 @@ function TeamPage() {
         "send-invite-email",
         {
           body: {
-            email: inviteEmail.trim().toLowerCase(),
+            email: cleanEmail,
             role: inviteRole,
             companyId,
             companyName: membership.company.name,
@@ -175,6 +178,17 @@ function TeamPage() {
       );
 
       if (emailError) throw emailError;
+
+      await createCompanyAuditLog({
+        companyId,
+        action: "invite_sent",
+        targetType: "user",
+        targetName: cleanEmail,
+        details: {
+          role: inviteRole,
+          departmentId: inviteDepartmentId || null,
+        },
+      });
 
       setInviteEmail("");
       setInviteRole("staff");
@@ -189,12 +203,16 @@ function TeamPage() {
     }
   };
 
-  const updateMemberRole = async (memberId: string, role: AppRole) => {
+  const updateMemberRole = async (member: Member, role: AppRole) => {
     if (!companyId) return;
+
+    const oldRole = member.role ?? "staff";
+
+    if (oldRole === role) return;
 
     const { error } = await supabase.from("user_roles").upsert(
       {
-        user_id: memberId,
+        user_id: member.id,
         company_id: companyId,
         role,
       },
@@ -208,27 +226,72 @@ function TeamPage() {
       return;
     }
 
+    await createCompanyAuditLog({
+      companyId,
+      action: "role_changed",
+      targetType: "user",
+      targetId: member.id,
+      targetName: member.full_name ?? member.email,
+      details: {
+        oldRole,
+        newRole: role,
+      },
+    });
+
     await qc.invalidateQueries({ queryKey: ["team", companyId] });
+    await qc.invalidateQueries({ queryKey: ["company-audit-logs", companyId] });
+
     toast.success("Role updated");
   };
 
   const updateMemberDepartment = async (
-    memberId: string,
+    member: Member,
     departmentId: string,
   ) => {
+    if (!companyId) return;
+
+    const oldDepartmentId = member.department_id ?? null;
+    const newDepartmentId = departmentId || null;
+
+    if (oldDepartmentId === newDepartmentId) return;
+
     const { error } = await supabase
       .from("profiles")
       .update({
-        department_id: departmentId || null,
+        department_id: newDepartmentId,
       })
-      .eq("id", memberId);
+      .eq("id", member.id);
 
     if (error) {
       toast.error(error.message);
       return;
     }
 
+    const oldDepartmentName =
+      departments.find((department) => department.id === oldDepartmentId)
+        ?.name ?? null;
+
+    const newDepartmentName =
+      departments.find((department) => department.id === newDepartmentId)
+        ?.name ?? null;
+
+    await createCompanyAuditLog({
+      companyId,
+      action: "department_changed",
+      targetType: "user",
+      targetId: member.id,
+      targetName: member.full_name ?? member.email,
+      details: {
+        oldDepartmentId,
+        oldDepartmentName,
+        newDepartmentId,
+        newDepartmentName,
+      },
+    });
+
     await qc.invalidateQueries({ queryKey: ["team", companyId] });
+    await qc.invalidateQueries({ queryKey: ["company-audit-logs", companyId] });
+
     toast.success("Department updated");
   };
 
@@ -265,8 +328,21 @@ function TeamPage() {
         throw new Error(data.error);
       }
 
+      await createCompanyAuditLog({
+        companyId,
+        action: "user_deactivated",
+        targetType: "user",
+        targetId: member.id,
+        targetName: member.full_name ?? member.email,
+        details: {
+          role: member.role,
+          departmentId: member.department_id,
+        },
+      });
+
       await qc.invalidateQueries({ queryKey: ["team", companyId] });
       await qc.invalidateQueries({ queryKey: ["deactivated-team", companyId] });
+      await qc.invalidateQueries({ queryKey: ["company-audit-logs", companyId] });
 
       toast.success("Staff member deactivated");
     } catch (err: unknown) {
@@ -440,7 +516,7 @@ function TeamPage() {
                           value={member.role ?? "staff"}
                           onChange={(e) =>
                             updateMemberRole(
-                              member.id,
+                              member,
                               e.target.value as AppRole,
                             )
                           }
@@ -458,7 +534,7 @@ function TeamPage() {
                           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                           value={member.department_id ?? ""}
                           onChange={(e) =>
-                            updateMemberDepartment(member.id, e.target.value)
+                            updateMemberDepartment(member, e.target.value)
                           }
                         >
                           <option value="">No department</option>

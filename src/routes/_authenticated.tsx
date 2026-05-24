@@ -28,6 +28,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  ScrollText,
   Shield,
   Users2,
   X,
@@ -133,7 +134,7 @@ function AuthenticatedLayout() {
   );
 }
 
-function getNavItems(isPlatformAdmin: boolean) {
+function getNavItems(isPlatformAdmin: boolean, isCompanyAdmin: boolean) {
   const items = [
     {
       to: "/dashboard",
@@ -177,6 +178,14 @@ function getNavItems(isPlatformAdmin: boolean) {
     },
   ];
 
+  if (isPlatformAdmin || isCompanyAdmin) {
+    items.push({
+      to: "/company/logs",
+      icon: <ScrollText className="h-5 w-5" />,
+      label: "Logs",
+    });
+  }
+
   if (isPlatformAdmin) {
     items.push({
       to: "/platform/companies",
@@ -212,7 +221,11 @@ function Header({
             className="md:hidden"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileMenuOpen ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <Menu className="h-5 w-5" />
+            )}
           </Button>
 
           <div>
@@ -256,7 +269,10 @@ function MobileMenu({
 
   if (!open) return null;
 
-  const navItems = getNavItems(Boolean(data?.isPlatformAdmin));
+  const navItems = getNavItems(
+    Boolean(data?.isPlatformAdmin),
+    Boolean(data?.isCompanyAdmin),
+  );
 
   return (
     <div className="fixed inset-0 z-30 md:hidden">
@@ -334,13 +350,24 @@ function MobileMenu({
           </Button>
 
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/privacy"
+              className="block hover:text-foreground hover:underline"
+            >
               Privacy Policy
             </Link>
-            <Link to="/terms" className="block hover:text-foreground hover:underline">
+
+            <Link
+              to="/terms"
+              className="block hover:text-foreground hover:underline"
+            >
               Terms & Conditions
             </Link>
-            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+
+            <Link
+              to="/cookies"
+              className="block hover:text-foreground hover:underline"
+            >
               Cookie Policy
             </Link>
           </div>
@@ -370,7 +397,11 @@ function Sidebar({
   onFeedback: () => void;
 }) {
   const { data } = useMembership();
-  const navItems = getNavItems(Boolean(data?.isPlatformAdmin));
+
+  const navItems = getNavItems(
+    Boolean(data?.isPlatformAdmin),
+    Boolean(data?.isCompanyAdmin),
+  );
 
   return (
     <aside
@@ -431,22 +462,37 @@ function Sidebar({
         <Button
           type="button"
           variant="outline"
-          className={`w-full ${collapsed ? "justify-center px-0" : "justify-start"}`}
+          className={`w-full ${
+            collapsed ? "justify-center px-0" : "justify-start"
+          }`}
           onClick={onFeedback}
         >
-          <MessageSquare className={collapsed ? "h-4 w-4" : "mr-2 h-4 w-4"} />
+          <MessageSquare
+            className={collapsed ? "h-4 w-4" : "mr-2 h-4 w-4"}
+          />
           {!collapsed && "Feedback"}
         </Button>
 
         {!collapsed && (
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/privacy"
+              className="block hover:text-foreground hover:underline"
+            >
               Privacy Policy
             </Link>
-            <Link to="/terms" className="block hover:text-foreground hover:underline">
+
+            <Link
+              to="/terms"
+              className="block hover:text-foreground hover:underline"
+            >
               Terms & Conditions
             </Link>
-            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+
+            <Link
+              to="/cookies"
+              className="block hover:text-foreground hover:underline"
+            >
               Cookie Policy
             </Link>
           </div>
@@ -571,7 +617,11 @@ function FeedbackModal({
           />
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+            >
               Cancel
             </Button>
 

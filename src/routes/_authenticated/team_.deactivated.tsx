@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership, type AppRole } from "@/hooks/use-membership";
+import { createCompanyAuditLog } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -75,7 +76,9 @@ function DeactivatedUsersPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("id, full_name, email, job_title, employment_status, department_id")
+        .select(
+          "id, full_name, email, job_title, employment_status, department_id",
+        )
         .eq("company_id", companyId!)
         .eq("employment_status", "inactive")
         .order("full_name");
@@ -103,8 +106,14 @@ function DeactivatedUsersPage() {
     const role = roles[user.id] ?? "staff";
     const departmentId = departments[user.id] ?? "";
 
+    const selectedDepartmentName =
+      departmentOptions.find((department) => department.id === departmentId)
+        ?.name ?? null;
+
     const confirmed = window.confirm(
-      `Reactivate ${user.full_name ?? user.email ?? "this user"} as ${roleLabels[role]}?`,
+      `Reactivate ${
+        user.full_name ?? user.email ?? "this user"
+      } as ${roleLabels[role]}?`,
     );
 
     if (!confirmed) return;
@@ -127,8 +136,22 @@ function DeactivatedUsersPage() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
+      await createCompanyAuditLog({
+        companyId,
+        action: "user_reactivated",
+        targetType: "user",
+        targetId: user.id,
+        targetName: user.full_name ?? user.email,
+        details: {
+          role,
+          departmentId: departmentId || null,
+          departmentName: selectedDepartmentName,
+        },
+      });
+
       await qc.invalidateQueries({ queryKey: ["team", companyId] });
       await qc.invalidateQueries({ queryKey: ["deactivated-team", companyId] });
+      await qc.invalidateQueries({ queryKey: ["company-audit-logs", companyId] });
 
       toast.success("User reactivated");
     } catch (err: unknown) {
@@ -192,12 +215,15 @@ function DeactivatedUsersPage() {
                         <p className="font-semibold">
                           {user.full_name ?? "Unnamed user"}
                         </p>
+
                         <p className="text-sm text-muted-foreground">
                           {user.email ?? "No email"}
                         </p>
+
                         <p className="text-xs text-muted-foreground">
                           {user.job_title ?? "No job title"}
                         </p>
+
                         <p className="mt-2 text-xs font-medium text-slate-600">
                           Status: {user.employment_status}
                         </p>
@@ -206,6 +232,7 @@ function DeactivatedUsersPage() {
                       <div className="grid gap-3 lg:w-[520px] lg:grid-cols-2">
                         <div className="space-y-1">
                           <Label>Role on reactivation</Label>
+
                           <select
                             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                             value={selectedRole}
@@ -224,6 +251,7 @@ function DeactivatedUsersPage() {
 
                         <div className="space-y-1">
                           <Label>Department</Label>
+
                           <select
                             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                             value={selectedDepartment}
@@ -235,6 +263,7 @@ function DeactivatedUsersPage() {
                             }
                           >
                             <option value="">No department</option>
+
                             {departmentOptions.map((department) => (
                               <option key={department.id} value={department.id}>
                                 {department.name}

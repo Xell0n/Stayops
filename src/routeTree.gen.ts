@@ -33,6 +33,7 @@ import { Route as AuthenticatedTeamDeactivatedRouteImport } from './routes/_auth
 import { Route as AuthenticatedSubmissionsSubmissionIdRouteImport } from './routes/_authenticated/submissions.$submissionId'
 import { Route as AuthenticatedPlatformCompaniesRouteImport } from './routes/_authenticated/platform.companies'
 import { Route as AuthenticatedFormsNewRouteImport } from './routes/_authenticated/forms.new'
+import { Route as AuthenticatedCompanyLogsRouteImport } from './routes/_authenticated/company.logs'
 import { Route as AuthenticatedFormsFormIdEditRouteImport } from './routes/_authenticated/forms.$formId.edit'
 import { Route as AuthenticatedFormsFormIdCompleteRouteImport } from './routes/_authenticated/forms.$formId.complete'
 
@@ -161,6 +162,12 @@ const AuthenticatedFormsNewRoute = AuthenticatedFormsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AuthenticatedFormsRoute,
 } as any)
+const AuthenticatedCompanyLogsRoute =
+  AuthenticatedCompanyLogsRouteImport.update({
+    id: '/company/logs',
+    path: '/company/logs',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedFormsFormIdEditRoute =
   AuthenticatedFormsFormIdEditRouteImport.update({
     id: '/$formId/edit',
@@ -192,6 +199,7 @@ export interface FileRoutesByFullPath {
   '/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
   '/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
@@ -217,6 +225,7 @@ export interface FileRoutesByTo {
   '/rooms': typeof AuthenticatedRoomsRoute
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
   '/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
@@ -246,6 +255,7 @@ export interface FileRoutesById {
   '/_authenticated/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/_authenticated/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/_authenticated/forms/new': typeof AuthenticatedFormsNewRoute
   '/_authenticated/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
   '/_authenticated/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
@@ -275,6 +285,7 @@ export interface FileRouteTypes {
     | '/submissions'
     | '/team'
     | '/invite/$token'
+    | '/company/logs'
     | '/forms/new'
     | '/platform/companies'
     | '/submissions/$submissionId'
@@ -300,6 +311,7 @@ export interface FileRouteTypes {
     | '/rooms'
     | '/team'
     | '/invite/$token'
+    | '/company/logs'
     | '/forms/new'
     | '/platform/companies'
     | '/submissions/$submissionId'
@@ -328,6 +340,7 @@ export interface FileRouteTypes {
     | '/_authenticated/submissions'
     | '/_authenticated/team'
     | '/invite/$token'
+    | '/_authenticated/company/logs'
     | '/_authenticated/forms/new'
     | '/_authenticated/platform/companies'
     | '/_authenticated/submissions/$submissionId'
@@ -520,6 +533,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFormsNewRouteImport
       parentRoute: typeof AuthenticatedFormsRoute
     }
+    '/_authenticated/company/logs': {
+      id: '/_authenticated/company/logs'
+      path: '/company/logs'
+      fullPath: '/company/logs'
+      preLoaderRoute: typeof AuthenticatedCompanyLogsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/forms/$formId/edit': {
       id: '/_authenticated/forms/$formId/edit'
       path: '/$formId/edit'
@@ -581,6 +601,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
   AuthenticatedSubmissionsRoute: typeof AuthenticatedSubmissionsRouteWithChildren
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
+  AuthenticatedCompanyLogsRoute: typeof AuthenticatedCompanyLogsRoute
   AuthenticatedPlatformCompaniesRoute: typeof AuthenticatedPlatformCompaniesRoute
   AuthenticatedTeamDeactivatedRoute: typeof AuthenticatedTeamDeactivatedRoute
 }
@@ -595,6 +616,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
   AuthenticatedSubmissionsRoute: AuthenticatedSubmissionsRouteWithChildren,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
+  AuthenticatedCompanyLogsRoute: AuthenticatedCompanyLogsRoute,
   AuthenticatedPlatformCompaniesRoute: AuthenticatedPlatformCompaniesRoute,
   AuthenticatedTeamDeactivatedRoute: AuthenticatedTeamDeactivatedRoute,
 }

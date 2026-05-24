@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { createCompanyAuditLog } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -119,21 +120,54 @@ function FormsPage() {
     });
   }, [forms, search, departmentFilter, statusFilter]);
 
-  const updateFormStatus = async (formId: string, status: string) => {
+  const updateFormStatus = async (
+    form: FormRow,
+    status: string,
+  ) => {
+    if (!companyId) {
+      toast.error("Missing company");
+      return;
+    }
+
+    const oldStatus = form.status;
+
     const { error } = await supabase
       .from("forms")
       .update({ status })
-      .eq("id", formId);
+      .eq("id", form.id);
 
     if (error) {
       toast.error(error.message);
       return;
     }
 
-    await qc.invalidateQueries({ queryKey: ["forms", companyId] });
+    await createCompanyAuditLog({
+      companyId,
+      action:
+        status === "archived"
+          ? "form_archived"
+          : "form_restored",
+      targetType: "form",
+      targetId: form.id,
+      targetName: form.title,
+      details: {
+        oldStatus,
+        newStatus: status,
+      },
+    });
+
+    await qc.invalidateQueries({
+      queryKey: ["forms", companyId],
+    });
+
+    await qc.invalidateQueries({
+      queryKey: ["company-audit-logs", companyId],
+    });
 
     toast.success(
-      status === "archived" ? "Form archived" : "Form restored",
+      status === "archived"
+        ? "Form archived"
+        : "Form restored",
     );
   };
 
@@ -166,8 +200,20 @@ function FormsPage() {
         throw new Error(data.error);
       }
 
+      await createCompanyAuditLog({
+        companyId,
+        action: "form_deleted",
+        targetType: "form",
+        targetId: form.id,
+        targetName: form.title,
+      });
+
       await qc.invalidateQueries({
         queryKey: ["forms", companyId],
+      });
+
+      await qc.invalidateQueries({
+        queryKey: ["company-audit-logs", companyId],
       });
 
       toast.success("Form permanently deleted");
@@ -205,6 +251,7 @@ function FormsPage() {
         <Card>
           <CardHeader>
             <CardTitle>View only</CardTitle>
+
             <CardDescription>
               Only managers and admins can create or edit forms.
             </CardDescription>
@@ -215,6 +262,7 @@ function FormsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Filters</CardTitle>
+
           <CardDescription>
             Filter checklists by department, status or keyword.
           </CardDescription>
@@ -234,6 +282,7 @@ function FormsPage() {
               onChange={(e) => setDepartmentFilter(e.target.value)}
             >
               <option value="all">All departments</option>
+
               <option value="none">No department</option>
 
               {departments.map((department) => (
@@ -258,11 +307,14 @@ function FormsPage() {
       </Card>
 
       {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading forms...</p>
+        <p className="text-sm text-muted-foreground">
+          Loading forms...
+        </p>
       ) : forms.length === 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>No forms yet</CardTitle>
+
             <CardDescription>
               Create your first checklist or operational form.
             </CardDescription>
@@ -272,6 +324,7 @@ function FormsPage() {
         <Card>
           <CardHeader>
             <CardTitle>No matching forms</CardTitle>
+
             <CardDescription>
               Try changing the filters or search term.
             </CardDescription>
@@ -292,7 +345,10 @@ function FormsPage() {
 
             <tbody>
               {filteredForms.map((form) => (
-                <tr key={form.id} className="border-b last:border-0">
+                <tr
+                  key={form.id}
+                  className="border-b last:border-0"
+                >
                   <td className="px-4 py-4">
                     <p className="font-medium">{form.title}</p>
 
@@ -346,7 +402,7 @@ function FormsPage() {
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              updateFormStatus(form.id, "archived")
+                              updateFormStatus(form, "archived")
                             }
                           >
                             Archive
@@ -361,7 +417,7 @@ function FormsPage() {
                               variant="outline"
                               size="sm"
                               onClick={() =>
-                                updateFormStatus(form.id, "draft")
+                                updateFormStatus(form, "draft")
                               }
                             >
                               Restore
