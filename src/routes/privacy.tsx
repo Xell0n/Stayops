@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/_authenticated/privacy")({
+export const Route = createFileRoute("/privacy")({
   component: PrivacyPolicyPage,
 });
 
