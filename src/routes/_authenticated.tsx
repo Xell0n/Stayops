@@ -173,6 +173,15 @@ function getNavItems({
           },
         ]
       : []),
+    ...(isPlatformAdmin || isCompanyAdmin
+      ? [
+          {
+            to: "/handovers/archived",
+            icon: <ClipboardCheck className="h-5 w-5" />,
+            label: "Archived Handovers",
+          },
+        ]
+      : []),
     {
       to: "/rooms",
       icon: <BedDouble className="h-5 w-5" />,
@@ -241,11 +250,7 @@ function Header({
             className="md:hidden"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
-            {mobileMenuOpen ? (
-              <X className="h-5 w-5" />
-            ) : (
-              <Menu className="h-5 w-5" />
-            )}
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </Button>
 
           <div>
@@ -371,24 +376,15 @@ function MobileMenu({
           </Button>
 
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link
-              to="/privacy"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
               Privacy Policy
             </Link>
 
-            <Link
-              to="/terms"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
               Terms & Conditions
             </Link>
 
-            <Link
-              to="/cookies"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
               Cookie Policy
             </Link>
           </div>
@@ -497,24 +493,15 @@ function Sidebar({
 
         {!collapsed && (
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link
-              to="/privacy"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/privacy" className="block hover:text-foreground hover:underline">
               Privacy Policy
             </Link>
 
-            <Link
-              to="/terms"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/terms" className="block hover:text-foreground hover:underline">
               Terms & Conditions
             </Link>
 
-            <Link
-              to="/cookies"
-              className="block hover:text-foreground hover:underline"
-            >
+            <Link to="/cookies" className="block hover:text-foreground hover:underline">
               Cookie Policy
             </Link>
           </div>
