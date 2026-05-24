@@ -1,4 +1,4 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, Link } from "@tanstack/react-router";
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -49,6 +49,10 @@ function HandoversPage() {
     Boolean(membership?.isCompanyAdmin) ||
     hasRole(membership?.roles ?? [], "manager");
 
+  const canManageHandovers =
+    Boolean(membership?.isPlatformAdmin) ||
+    Boolean(membership?.isCompanyAdmin);
+
   const [shiftDate, setShiftDate] = useState("");
   const [shiftType, setShiftType] = useState<ShiftType>("Day");
   const [dutyManager, setDutyManager] = useState("");
@@ -87,6 +91,7 @@ function HandoversPage() {
           created_at
         `)
         .eq("company_id", companyId!)
+        .is("archived_at", null)
         .order("created_at", { ascending: false });
 
       if (error) throw error;
@@ -151,11 +156,6 @@ function HandoversPage() {
       return;
     }
 
-    if (!canViewHandovers) {
-      toast.error("You do not have permission to create handovers");
-      return;
-    }
-
     if (!shiftDate) {
       toast.error("Shift date is required");
       return;
@@ -201,18 +201,21 @@ function HandoversPage() {
     }
   };
 
-  const deleteHandover = async (handoverId: string) => {
-    if (!canViewHandovers) {
-      toast.error("You do not have permission to delete handovers");
+  const archiveHandover = async (handoverId: string) => {
+    if (!canManageHandovers || !user) {
+      toast.error("Only admins can archive handovers");
       return;
     }
 
-    const confirmed = window.confirm("Delete this handover?");
+    const confirmed = window.confirm("Archive this handover?");
     if (!confirmed) return;
 
     const { error } = await supabase
       .from("handover_notes")
-      .delete()
+      .update({
+        archived_at: new Date().toISOString(),
+        archived_by: user.id,
+      })
       .eq("id", handoverId)
       .eq("company_id", companyId!);
 
@@ -226,7 +229,11 @@ function HandoversPage() {
     }
 
     await qc.invalidateQueries({ queryKey: ["handovers", companyId] });
-    toast.success("Handover deleted");
+    await qc.invalidateQueries({
+      queryKey: ["archived-handovers", companyId],
+    });
+
+    toast.success("Handover archived");
   };
 
   return (
@@ -237,13 +244,14 @@ function HandoversPage() {
             <h1 className="text-2xl font-semibold tracking-tight">
               Duty Manager Handovers
             </h1>
+
             <p className="text-sm text-muted-foreground">
               Record shift information and pass important updates to the next
               duty manager.
             </p>
           </div>
 
-          <div className="grid w-full gap-2 sm:w-auto sm:grid-cols-2">
+          <div className="grid w-full gap-2 sm:w-auto sm:grid-cols-3">
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -262,6 +270,12 @@ function HandoversPage() {
               <option value="Evening">Evening</option>
               <option value="Night">Night</option>
             </select>
+
+            {canManageHandovers && (
+              <Button asChild variant="outline">
+                <Link to="/handovers/archived">Archived</Link>
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -366,7 +380,7 @@ function HandoversPage() {
         <CardHeader>
           <CardTitle>Saved handovers</CardTitle>
           <CardDescription>
-            View, print or delete previous duty manager handovers.
+            View, print or archive previous duty manager handovers.
           </CardDescription>
         </CardHeader>
 
@@ -434,13 +448,15 @@ function HandoversPage() {
                             View / Print
                           </Button>
 
-                          <Button
-                            size="sm"
-                            variant="destructive"
-                            onClick={() => deleteHandover(handover.id)}
-                          >
-                            Delete
-                          </Button>
+                          {canManageHandovers && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => archiveHandover(handover.id)}
+                            >
+                              Archive
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
