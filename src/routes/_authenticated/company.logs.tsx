@@ -337,20 +337,22 @@ function LogItem({ log }: { log: AuditLog }) {
                     </p>
 
                     <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                        {Object.entries(log.details).map(([key, value]) => (
-                            <div
-                                key={key}
-                                className="rounded-md border bg-background px-3 py-2"
-                            >
-                                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                                    {formatDetailKey(key)}
-                                </p>
+                        {Object.entries(log.details)
+                            .filter(([key]) => key !== "department_id")
+                            .map(([key, value]) => (
+                                <div
+                                    key={key}
+                                    className="rounded-md border bg-background px-3 py-2"
+                                >
+                                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                        {formatDetailKey(key)}
+                                    </p>
 
-                                <p className="mt-1 break-words text-sm font-medium">
-                                    {formatDetailValue(value)}
-                                </p>
-                            </div>
-                        ))}
+                                    <p className="mt-1 break-words text-sm font-medium">
+                                        {formatDetailValue(value)}
+                                    </p>
+                                </div>
+                            ))}
                     </div>
                 </div>
             )}
