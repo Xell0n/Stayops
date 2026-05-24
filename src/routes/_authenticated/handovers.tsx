@@ -1,9 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { useMembership } from "@/hooks/use-membership";
+import { hasRole, useMembership } from "@/hooks/use-membership";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,9 +40,14 @@ interface Handover {
 
 function HandoversPage() {
   const { user } = useAuth();
-  const { data: membership } = useMembership();
+  const { data: membership, isLoading: membershipLoading } = useMembership();
   const companyId = membership?.company?.id;
   const qc = useQueryClient();
+
+  const canViewHandovers =
+    Boolean(membership?.isPlatformAdmin) ||
+    Boolean(membership?.isCompanyAdmin) ||
+    hasRole(membership?.roles ?? [], "manager");
 
   const [shiftDate, setShiftDate] = useState("");
   const [shiftType, setShiftType] = useState<ShiftType>("Day");
@@ -58,11 +63,12 @@ function HandoversPage() {
 
   const [search, setSearch] = useState("");
   const [shiftFilter, setShiftFilter] = useState<"all" | ShiftType>("all");
-  const [selectedHandover, setSelectedHandover] = useState<Handover | null>(null);
+  const [selectedHandover, setSelectedHandover] =
+    useState<Handover | null>(null);
 
   const { data: handovers = [], isLoading } = useQuery<Handover[]>({
     queryKey: ["handovers", companyId],
-    enabled: !!companyId,
+    enabled: !!companyId && canViewHandovers,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("handover_notes")
@@ -84,7 +90,7 @@ function HandoversPage() {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
   });
 
@@ -112,6 +118,18 @@ function HandoversPage() {
     });
   }, [handovers, search, shiftFilter]);
 
+  if (membershipLoading) {
+    return <div className="text-muted-foreground">Loading…</div>;
+  }
+
+  if (!membership?.company) {
+    return <Navigate to="/onboarding" />;
+  }
+
+  if (!canViewHandovers) {
+    return <Navigate to="/dashboard" />;
+  }
+
   const resetForm = () => {
     setShiftDate("");
     setShiftType("Day");
@@ -130,6 +148,11 @@ function HandoversPage() {
 
     if (!user || !companyId) {
       toast.error("Missing user or company");
+      return;
+    }
+
+    if (!canViewHandovers) {
+      toast.error("You do not have permission to create handovers");
       return;
     }
 
@@ -179,13 +202,19 @@ function HandoversPage() {
   };
 
   const deleteHandover = async (handoverId: string) => {
+    if (!canViewHandovers) {
+      toast.error("You do not have permission to delete handovers");
+      return;
+    }
+
     const confirmed = window.confirm("Delete this handover?");
     if (!confirmed) return;
 
     const { error } = await supabase
       .from("handover_notes")
       .delete()
-      .eq("id", handoverId);
+      .eq("id", handoverId)
+      .eq("company_id", companyId!);
 
     if (error) {
       toast.error(error.message);
@@ -209,8 +238,8 @@ function HandoversPage() {
               Duty Manager Handovers
             </h1>
             <p className="text-sm text-muted-foreground">
-              Record shift information and pass important updates to the next duty
-              manager.
+              Record shift information and pass important updates to the next
+              duty manager.
             </p>
           </div>
 
@@ -224,7 +253,9 @@ function HandoversPage() {
             <select
               className="rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={shiftFilter}
-              onChange={(e) => setShiftFilter(e.target.value as "all" | ShiftType)}
+              onChange={(e) =>
+                setShiftFilter(e.target.value as "all" | ShiftType)
+              }
             >
               <option value="all">All shifts</option>
               <option value="Day">Day</option>
@@ -238,7 +269,9 @@ function HandoversPage() {
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>New shift handover</CardTitle>
-          <CardDescription>Complete this at the end of your shift.</CardDescription>
+          <CardDescription>
+            Complete this at the end of your shift.
+          </CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -339,7 +372,9 @@ function HandoversPage() {
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading handovers...</p>
+            <p className="text-sm text-muted-foreground">
+              Loading handovers...
+            </p>
           ) : handovers.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No handovers yet</p>
@@ -473,12 +508,24 @@ function HandoverModal({
             </p>
           </div>
 
-          <PrintRow title="Overall shift summary" value={handover.overall_shift_summary} />
+          <PrintRow
+            title="Overall shift summary"
+            value={handover.overall_shift_summary}
+          />
           <PrintRow title="Guest issues" value={handover.guest_issues} />
-          <PrintRow title="Maintenance issues" value={handover.maintenance_issues} />
+          <PrintRow
+            title="Maintenance issues"
+            value={handover.maintenance_issues}
+          />
           <PrintRow title="Staffing issues" value={handover.staffing_issues} />
-          <PrintRow title="Incidents / accidents" value={handover.incidents_accidents} />
-          <PrintRow title="Tasks still outstanding" value={handover.tasks_outstanding} />
+          <PrintRow
+            title="Incidents / accidents"
+            value={handover.incidents_accidents}
+          />
+          <PrintRow
+            title="Tasks still outstanding"
+            value={handover.tasks_outstanding}
+          />
           <PrintRow
             title="Important notes for next duty manager"
             value={handover.notes_for_next_manager}
