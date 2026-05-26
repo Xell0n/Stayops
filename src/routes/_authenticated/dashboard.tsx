@@ -1,7 +1,8 @@
 import { createFileRoute, Navigate, Link } from "@tanstack/react-router";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useMembership } from "@/hooks/use-membership";
+import { hasRole, useMembership } from "@/hooks/use-membership";
 import {
   Card,
   CardContent,
@@ -13,9 +14,11 @@ import { Button } from "@/components/ui/button";
 import {
   ClipboardCheck,
   ClipboardList,
+  FileText,
   Hotel,
   Star,
   UserPlus,
+  Wrench,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
@@ -27,9 +30,7 @@ interface InHouseRow {
   guest_name: string;
   new_guest: "No" | "Yes" | "VIP";
   status: string;
-  rooms?: {
-    name: string;
-  } | null;
+  rooms?: { name: string } | null;
 }
 
 interface HandoverRow {
@@ -43,17 +44,41 @@ interface HandoverRow {
 interface SubmissionRow {
   id: string;
   submitted_at: string;
-  forms?: {
-    title: string;
-  } | null;
-  rooms?: {
-    name: string;
-  } | null;
+  forms?: { title: string } | null;
+  rooms?: { name: string } | null;
+}
+
+interface MaintenanceReport {
+  id: string;
+  title: string;
+  location: string | null;
+  priority: string;
+  status: string;
+  assigned_to: string | null;
+  created_at: string;
+}
+
+interface ShiftNote {
+  id: string;
+  title: string;
+  note: string;
+  priority: string;
+  created_at: string;
 }
 
 function DashboardPage() {
   const { data, isLoading } = useMembership();
   const companyId = data?.company?.id;
+
+  const canViewHandovers =
+    Boolean(data?.isPlatformAdmin) ||
+    Boolean(data?.isCompanyAdmin) ||
+    hasRole(data?.roles ?? [], "platform_admin", "company_admin", "manager");
+
+  const canManage =
+    Boolean(data?.isPlatformAdmin) ||
+    Boolean(data?.isCompanyAdmin) ||
+    hasRole(data?.roles ?? [], "platform_admin", "company_admin", "manager");
 
   const { data: inHouseRows = [] } = useQuery<InHouseRow[]>({
     queryKey: ["dashboard-in-house", companyId],
@@ -66,23 +91,24 @@ function DashboardPage() {
         .eq("status", "active");
 
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
   });
 
   const { data: handovers = [] } = useQuery<HandoverRow[]>({
     queryKey: ["dashboard-handovers", companyId],
-    enabled: !!companyId,
+    enabled: !!companyId && canViewHandovers,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("handover_notes")
         .select("id, shift_date, shift_type, duty_manager, created_at")
         .eq("company_id", companyId!)
+        .is("archived_at", null)
         .order("created_at", { ascending: false })
         .limit(4);
 
       if (error) throw error;
-      return data;
+      return data ?? [];
     },
   });
 
@@ -98,12 +124,63 @@ function DashboardPage() {
         .limit(5);
 
       if (error) throw error;
-      return data;
+      return data ?? [];
+    },
+  });
+
+  const { data: maintenanceReports = [] } = useQuery<MaintenanceReport[]>({
+    queryKey: ["dashboard-maintenance", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("maintenance_reports")
+        .select("id, title, location, priority, status, assigned_to, created_at")
+        .eq("company_id", companyId!)
+        .neq("status", "resolved")
+        .order("created_at", { ascending: false })
+        .limit(6);
+
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: shiftNotes = [] } = useQuery<ShiftNote[]>({
+    queryKey: ["dashboard-shift-notes", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("shift_notes")
+        .select("id, title, note, priority, created_at")
+        .eq("company_id", companyId!)
+        .is("archived_at", null)
+        .order("created_at", { ascending: false })
+        .limit(4);
+
+      if (error) throw error;
+      return data ?? [];
     },
   });
 
   const vipGuests = inHouseRows.filter((row) => row.new_guest === "VIP").length;
   const newGuests = inHouseRows.filter((row) => row.new_guest === "Yes").length;
+
+  const urgentMaintenance = maintenanceReports.filter(
+    (report) => report.priority === "urgent",
+  ).length;
+
+  const openMaintenance = maintenanceReports.filter(
+    (report) => report.status === "open",
+  ).length;
+
+  const importantShiftNotes = shiftNotes.filter(
+    (note) => note.priority === "urgent" || note.priority === "important",
+  ).length;
+
+  const roleText = useMemo(() => {
+    if (!data?.roles?.length) return "No role";
+    return data.roles.map(formatLabel).join(", ");
+  }, [data?.roles]);
 
   if (isLoading) {
     return <div className="text-muted-foreground">Loading…</div>;
@@ -124,13 +201,17 @@ function DashboardPage() {
           </h1>
 
           <p className="mt-2 text-sm text-muted-foreground">
-            {data.company.name} · {data.roles.join(", ") || "no role"}
+            {data.company.name} · {roleText}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
-            <Link to="/in-house">Open In-House Daily</Link>
+            <Link to="/maintenance-reports">Report Maintenance</Link>
+          </Button>
+
+          <Button asChild variant="outline">
+            <Link to="/shift-notes">View Shift Notes</Link>
           </Button>
 
           <Button asChild>
@@ -144,21 +225,21 @@ function DashboardPage() {
           icon={<Hotel className="h-5 w-5" />}
           title="In-house guests"
           value={inHouseRows.length}
-          description="Currently active guest stays"
+          description={`${newGuests} new · ${vipGuests} VIP`}
         />
 
         <StatCard
-          icon={<UserPlus className="h-5 w-5" />}
-          title="New guests"
-          value={newGuests}
-          description="Marked as new guests"
+          icon={<Wrench className="h-5 w-5" />}
+          title="Open maintenance"
+          value={openMaintenance}
+          description={`${urgentMaintenance} urgent issue(s)`}
         />
 
         <StatCard
-          icon={<Star className="h-5 w-5" />}
-          title="VIP guests"
-          value={vipGuests}
-          description="Require extra attention"
+          icon={<FileText className="h-5 w-5" />}
+          title="Shift notes"
+          value={shiftNotes.length}
+          description={`${importantShiftNotes} important note(s)`}
         />
 
         <StatCard
@@ -173,9 +254,91 @@ function DashboardPage() {
         <Card>
           <CardHeader className="flex flex-row items-start justify-between">
             <div>
+              <CardTitle>Maintenance requiring attention</CardTitle>
+              <CardDescription>
+                Open and in-progress maintenance reports.
+              </CardDescription>
+            </div>
+
+            <Button asChild variant="outline" size="sm">
+              <Link to="/maintenance-reports">Open</Link>
+            </Button>
+          </CardHeader>
+
+          <CardContent>
+            {maintenanceReports.length === 0 ? (
+              <EmptyState
+                title="No active maintenance issues"
+                description="New maintenance reports will appear here."
+              />
+            ) : (
+              <div className="space-y-3">
+                {maintenanceReports.map((report) => (
+                  <div
+                    key={report.id}
+                    className="rounded-xl border p-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{report.title}</p>
+                      <PriorityBadge priority={report.priority} />
+                      <StatusBadge status={report.status} />
+                    </div>
+
+                    <p className="mt-1 text-muted-foreground">
+                      {report.location || "No location specified"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between">
+            <div>
+              <CardTitle>Recent Shift Notes</CardTitle>
+              <CardDescription>Latest operational notes.</CardDescription>
+            </div>
+
+            <Button asChild variant="outline" size="sm">
+              <Link to="/shift-notes">Open</Link>
+            </Button>
+          </CardHeader>
+
+          <CardContent>
+            {shiftNotes.length === 0 ? (
+              <EmptyState
+                title="No shift notes"
+                description="Department notes will appear here."
+              />
+            ) : (
+              <div className="space-y-3">
+                {shiftNotes.map((note) => (
+                  <div key={note.id} className="rounded-xl border p-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-medium">{note.title}</p>
+                      <PriorityBadge priority={note.priority} />
+                    </div>
+
+                    <p className="mt-1 line-clamp-2 text-muted-foreground">
+                      {note.note}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between">
+            <div>
               <CardTitle>Today’s In-House</CardTitle>
               <CardDescription>
-                Active occupied rooms and current guest notes.
+                Active occupied rooms and current guests.
               </CardDescription>
             </div>
 
@@ -214,46 +377,51 @@ function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex flex-row items-start justify-between">
-            <div>
-              <CardTitle>Recent Handovers</CardTitle>
-              <CardDescription>Latest duty manager updates.</CardDescription>
-            </div>
-
-            <Button asChild variant="outline" size="sm">
-              <Link to="/handovers">Open</Link>
-            </Button>
-          </CardHeader>
-
-          <CardContent>
-            {handovers.length === 0 ? (
-              <EmptyState
-                title="No handovers yet"
-                description="Saved shift handovers will appear here."
-              />
-            ) : (
-              <div className="space-y-3">
-                {handovers.map((handover) => (
-                  <div key={handover.id} className="rounded-xl border p-3 text-sm">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="font-medium">
-                        {handover.shift_date ?? "No date"} ·{" "}
-                        {handover.shift_type ?? "Shift"}
-                      </p>
-
-                      <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
-                    </div>
-
-                    <p className="mt-1 text-muted-foreground">
-                      Duty manager: {handover.duty_manager ?? "Unknown"}
-                    </p>
-                  </div>
-                ))}
+        {canViewHandovers && (
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between">
+              <div>
+                <CardTitle>Recent Handovers</CardTitle>
+                <CardDescription>Latest duty manager updates.</CardDescription>
               </div>
-            )}
-          </CardContent>
-        </Card>
+
+              <Button asChild variant="outline" size="sm">
+                <Link to="/handovers">Open</Link>
+              </Button>
+            </CardHeader>
+
+            <CardContent>
+              {handovers.length === 0 ? (
+                <EmptyState
+                  title="No handovers yet"
+                  description="Saved shift handovers will appear here."
+                />
+              ) : (
+                <div className="space-y-3">
+                  {handovers.map((handover) => (
+                    <div
+                      key={handover.id}
+                      className="rounded-xl border p-3 text-sm"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="font-medium">
+                          {handover.shift_date ?? "No date"} ·{" "}
+                          {handover.shift_type ?? "Shift"}
+                        </p>
+
+                        <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
+                      </div>
+
+                      <p className="mt-1 text-muted-foreground">
+                        Duty manager: {handover.duty_manager ?? "Unknown"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       <Card>
@@ -336,7 +504,9 @@ function StatCard({
             <p className="mt-1 text-sm text-muted-foreground">{description}</p>
           </div>
 
-          <div className="rounded-xl bg-primary/10 p-2 text-primary">{icon}</div>
+          <div className="rounded-xl bg-primary/10 p-2 text-primary">
+            {icon}
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -367,8 +537,46 @@ function GuestBadge({ type }: { type: "No" | "Yes" | "VIP" }) {
         : "bg-slate-100 text-slate-700";
 
   return (
-    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
+    >
       {formatGuestType(type)}
+    </span>
+  );
+}
+
+function PriorityBadge({ priority }: { priority: string }) {
+  const className =
+    priority === "urgent"
+      ? "bg-red-100 text-red-800"
+      : priority === "important"
+        ? "bg-amber-100 text-amber-800"
+        : priority === "low"
+          ? "bg-slate-100 text-slate-700"
+          : "bg-blue-100 text-blue-800";
+
+  return (
+    <span
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
+    >
+      {formatLabel(priority)}
+    </span>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const className =
+    status === "resolved"
+      ? "bg-emerald-100 text-emerald-800"
+      : status === "in_progress"
+        ? "bg-blue-100 text-blue-800"
+        : "bg-slate-100 text-slate-700";
+
+  return (
+    <span
+      className={`rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
+    >
+      {formatLabel(status)}
     </span>
   );
 }
@@ -377,4 +585,10 @@ function formatGuestType(type: "No" | "Yes" | "VIP") {
   if (type === "VIP") return "VIP";
   if (type === "Yes") return "New guest";
   return "Returning";
+}
+
+function formatLabel(value: string) {
+  return value
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }
