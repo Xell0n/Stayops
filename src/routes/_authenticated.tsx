@@ -32,6 +32,7 @@ import {
   ScrollText,
   Shield,
   Users2,
+  Wrench,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -165,6 +166,7 @@ function getNavItems({
       icon: <ClipboardCheck className="h-5 w-5" />,
       label: "Submissions",
     },
+
     ...(canViewHandover
       ? [
           {
@@ -174,11 +176,19 @@ function getNavItems({
           },
         ]
       : []),
+
     {
       to: "/shift-notes",
       icon: <FileText className="h-5 w-5" />,
       label: "Shift Notes",
     },
+
+    {
+      to: "/maintenance-reports",
+      icon: <Wrench className="h-5 w-5" />,
+      label: "Maintenance",
+    },
+
     ...(isPlatformAdmin || isCompanyAdmin
       ? [
           {
@@ -193,16 +203,19 @@ function getNavItems({
           },
         ]
       : []),
+
     {
       to: "/rooms",
       icon: <BedDouble className="h-5 w-5" />,
       label: "Rooms",
     },
+
     {
       to: "/team",
       icon: <Users2 className="h-5 w-5" />,
       label: "Team",
     },
+
     {
       to: "/departments",
       icon: <Building2 className="h-5 w-5" />,
@@ -376,54 +389,6 @@ function MobileMenu({
             </Link>
           ))}
         </nav>
-
-        <div className="absolute bottom-0 left-0 right-0 space-y-2 border-t p-3">
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
-            onClick={() => {
-              setOpen(false);
-              onFeedback();
-            }}
-          >
-            <MessageSquare className="mr-2 h-4 w-4" />
-            Feedback
-          </Button>
-
-          <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link
-              to="/privacy"
-              className="block hover:text-foreground hover:underline"
-            >
-              Privacy Policy
-            </Link>
-
-            <Link
-              to="/terms"
-              className="block hover:text-foreground hover:underline"
-            >
-              Terms & Conditions
-            </Link>
-
-            <Link
-              to="/cookies"
-              className="block hover:text-foreground hover:underline"
-            >
-              Cookie Policy
-            </Link>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
-            onClick={onSignOut}
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Sign out
-          </Button>
-        </div>
       </aside>
     </div>
   );
@@ -500,47 +465,6 @@ function Sidebar({
           />
         ))}
       </nav>
-
-      <div className="space-y-3 border-t p-3">
-        <Button
-          type="button"
-          variant="outline"
-          className={`w-full ${
-            collapsed ? "justify-center px-0" : "justify-start"
-          }`}
-          onClick={onFeedback}
-        >
-          <MessageSquare
-            className={collapsed ? "h-4 w-4" : "mr-2 h-4 w-4"}
-          />
-          {!collapsed && "Feedback"}
-        </Button>
-
-        {!collapsed && (
-          <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link
-              to="/privacy"
-              className="block hover:text-foreground hover:underline"
-            >
-              Privacy Policy
-            </Link>
-
-            <Link
-              to="/terms"
-              className="block hover:text-foreground hover:underline"
-            >
-              Terms & Conditions
-            </Link>
-
-            <Link
-              to="/cookies"
-              className="block hover:text-foreground hover:underline"
-            >
-              Cookie Policy
-            </Link>
-          </div>
-        )}
-      </div>
     </aside>
   );
 }
