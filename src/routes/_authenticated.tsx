@@ -23,6 +23,7 @@ import {
   Building2,
   ClipboardCheck,
   ClipboardList,
+  FileText,
   Hotel,
   LayoutDashboard,
   LogOut,
@@ -173,12 +174,22 @@ function getNavItems({
           },
         ]
       : []),
+    {
+      to: "/shift-notes",
+      icon: <FileText className="h-5 w-5" />,
+      label: "Shift Notes",
+    },
     ...(isPlatformAdmin || isCompanyAdmin
       ? [
           {
             to: "/handovers/archived",
             icon: <ClipboardCheck className="h-5 w-5" />,
             label: "Archived Handovers",
+          },
+          {
+            to: "/shift-notes/archived",
+            icon: <FileText className="h-5 w-5" />,
+            label: "Archived Notes",
           },
         ]
       : []),
@@ -250,13 +261,18 @@ function Header({
             className="md:hidden"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileMenuOpen ? (
+              <X className="h-5 w-5" />
+            ) : (
+              <Menu className="h-5 w-5" />
+            )}
           </Button>
 
           <div>
             <p className="text-sm font-medium">
               {data?.company?.name ?? "StayOps"}
             </p>
+
             <p className="hidden text-xs text-muted-foreground sm:block">
               Hospitality operations dashboard
             </p>
@@ -376,15 +392,24 @@ function MobileMenu({
           </Button>
 
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/privacy"
+              className="block hover:text-foreground hover:underline"
+            >
               Privacy Policy
             </Link>
 
-            <Link to="/terms" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/terms"
+              className="block hover:text-foreground hover:underline"
+            >
               Terms & Conditions
             </Link>
 
-            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/cookies"
+              className="block hover:text-foreground hover:underline"
+            >
               Cookie Policy
             </Link>
           </div>
@@ -493,15 +518,24 @@ function Sidebar({
 
         {!collapsed && (
           <div className="space-y-1 px-1 text-xs text-muted-foreground">
-            <Link to="/privacy" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/privacy"
+              className="block hover:text-foreground hover:underline"
+            >
               Privacy Policy
             </Link>
 
-            <Link to="/terms" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/terms"
+              className="block hover:text-foreground hover:underline"
+            >
               Terms & Conditions
             </Link>
 
-            <Link to="/cookies" className="block hover:text-foreground hover:underline">
+            <Link
+              to="/cookies"
+              className="block hover:text-foreground hover:underline"
+            >
               Cookie Policy
             </Link>
           </div>
