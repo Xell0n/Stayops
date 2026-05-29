@@ -222,11 +222,32 @@ function Index() {
             </p>
           </div>
 
-          <div className="grid gap-3">
-            <Highlight text="Role-based access for staff, managers and admins" />
-            <Highlight text="Department-specific communication" />
-            <Highlight text="Maintenance reports with staff assignment" />
-            <Highlight text="Archived records and audit visibility" />
+          <div className="rounded-2xl bg-white/10 p-6 backdrop-blur-sm">
+            <h3 className="mb-4 text-lg font-semibold">
+              Live Operations Dashboard
+            </h3>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between rounded-lg bg-white/10 p-3">
+                <span>Open Maintenance Issues</span>
+                <span className="font-semibold">6</span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg bg-white/10 p-3">
+                <span>Active Handovers</span>
+                <span className="font-semibold">3</span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg bg-white/10 p-3">
+                <span>Shift Notes</span>
+                <span className="font-semibold">4</span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg bg-white/10 p-3">
+                <span>Completed Checklists</span>
+                <span className="font-semibold">34</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -368,17 +389,6 @@ function Benefit({ text }: { text: string }) {
   );
 }
 
-function Highlight({ text }: { text: string }) {
-  return (
-    <div className="rounded-xl border border-primary-foreground/20 bg-primary-foreground/10 p-4 text-sm">
-      <div className="flex gap-2">
-        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{text}</span>
-      </div>
-    </div>
-  );
-}
-
 function FeatureCard({
   icon,
   title,
@@ -416,18 +426,16 @@ function PricingCard({
 }) {
   return (
     <div
-      className={`rounded-2xl border p-6 shadow-sm ${
-        highlighted ? "bg-primary text-primary-foreground" : "bg-card"
-      }`}
+      className={`rounded-2xl border p-6 shadow-sm ${highlighted ? "bg-primary text-primary-foreground" : "bg-card"
+        }`}
     >
       <h3 className="font-semibold">{title}</h3>
 
       <p className="mt-3 text-3xl font-semibold">{price}</p>
 
       <p
-        className={`mt-2 text-sm ${
-          highlighted ? "text-primary-foreground/80" : "text-muted-foreground"
-        }`}
+        className={`mt-2 text-sm ${highlighted ? "text-primary-foreground/80" : "text-muted-foreground"
+          }`}
       >
         {description}
       </p>
