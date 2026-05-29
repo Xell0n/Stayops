@@ -23,6 +23,7 @@ import { Route as AuthenticatedSubmissionsRouteImport } from './routes/_authenti
 import { Route as AuthenticatedShiftNotesRouteImport } from './routes/_authenticated/shift-notes'
 import { Route as AuthenticatedRoomsRouteImport } from './routes/_authenticated/rooms'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedMaintenanceReportsRouteImport } from './routes/_authenticated/maintenance-reports'
 import { Route as AuthenticatedInHouseRouteImport } from './routes/_authenticated/in-house'
 import { Route as AuthenticatedHandoversRouteImport } from './routes/_authenticated/handovers'
 import { Route as AuthenticatedFormsRouteImport } from './routes/_authenticated/forms'
@@ -32,7 +33,7 @@ import { Route as AuthenticatedSubmissionsIndexRouteImport } from './routes/_aut
 import { Route as AuthenticatedFormsIndexRouteImport } from './routes/_authenticated/forms.index'
 import { Route as AuthenticatedTeamDeactivatedRouteImport } from './routes/_authenticated/team_.deactivated'
 import { Route as AuthenticatedSubmissionsSubmissionIdRouteImport } from './routes/_authenticated/submissions.$submissionId'
-import { Route as AuthenticatedShiftNotesArchivedRouteImport } from './routes/_authenticated/shift-notes.archived'
+import { Route as AuthenticatedShiftNotesArchivedRouteImport } from './routes/_authenticated/shift-notes_.archived'
 import { Route as AuthenticatedPlatformCompaniesRouteImport } from './routes/_authenticated/platform.companies'
 import { Route as AuthenticatedHandoversArchivedRouteImport } from './routes/_authenticated/handovers_.archived'
 import { Route as AuthenticatedFormsNewRouteImport } from './routes/_authenticated/forms.new'
@@ -110,6 +111,12 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedMaintenanceReportsRoute =
+  AuthenticatedMaintenanceReportsRouteImport.update({
+    id: '/maintenance-reports',
+    path: '/maintenance-reports',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedInHouseRoute = AuthenticatedInHouseRouteImport.update({
   id: '/in-house',
   path: '/in-house',
@@ -161,9 +168,9 @@ const AuthenticatedSubmissionsSubmissionIdRoute =
   } as any)
 const AuthenticatedShiftNotesArchivedRoute =
   AuthenticatedShiftNotesArchivedRouteImport.update({
-    id: '/archived',
-    path: '/archived',
-    getParentRoute: () => AuthenticatedShiftNotesRoute,
+    id: '/shift-notes_/archived',
+    path: '/shift-notes/archived',
+    getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedPlatformCompaniesRoute =
   AuthenticatedPlatformCompaniesRouteImport.update({
@@ -214,9 +221,10 @@ export interface FileRoutesByFullPath {
   '/forms': typeof AuthenticatedFormsRouteWithChildren
   '/handovers': typeof AuthenticatedHandoversRoute
   '/in-house': typeof AuthenticatedInHouseRoute
+  '/maintenance-reports': typeof AuthenticatedMaintenanceReportsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/rooms': typeof AuthenticatedRoomsRoute
-  '/shift-notes': typeof AuthenticatedShiftNotesRouteWithChildren
+  '/shift-notes': typeof AuthenticatedShiftNotesRoute
   '/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -244,9 +252,10 @@ export interface FileRoutesByTo {
   '/departments': typeof AuthenticatedDepartmentsRoute
   '/handovers': typeof AuthenticatedHandoversRoute
   '/in-house': typeof AuthenticatedInHouseRoute
+  '/maintenance-reports': typeof AuthenticatedMaintenanceReportsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/rooms': typeof AuthenticatedRoomsRoute
-  '/shift-notes': typeof AuthenticatedShiftNotesRouteWithChildren
+  '/shift-notes': typeof AuthenticatedShiftNotesRoute
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
   '/company/logs': typeof AuthenticatedCompanyLogsRoute
@@ -276,9 +285,10 @@ export interface FileRoutesById {
   '/_authenticated/forms': typeof AuthenticatedFormsRouteWithChildren
   '/_authenticated/handovers': typeof AuthenticatedHandoversRoute
   '/_authenticated/in-house': typeof AuthenticatedInHouseRoute
+  '/_authenticated/maintenance-reports': typeof AuthenticatedMaintenanceReportsRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
-  '/_authenticated/shift-notes': typeof AuthenticatedShiftNotesRouteWithChildren
+  '/_authenticated/shift-notes': typeof AuthenticatedShiftNotesRoute
   '/_authenticated/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -286,7 +296,7 @@ export interface FileRoutesById {
   '/_authenticated/forms/new': typeof AuthenticatedFormsNewRoute
   '/_authenticated/handovers_/archived': typeof AuthenticatedHandoversArchivedRoute
   '/_authenticated/platform/companies': typeof AuthenticatedPlatformCompaniesRoute
-  '/_authenticated/shift-notes/archived': typeof AuthenticatedShiftNotesArchivedRoute
+  '/_authenticated/shift-notes_/archived': typeof AuthenticatedShiftNotesArchivedRoute
   '/_authenticated/submissions/$submissionId': typeof AuthenticatedSubmissionsSubmissionIdRoute
   '/_authenticated/team_/deactivated': typeof AuthenticatedTeamDeactivatedRoute
   '/_authenticated/forms/': typeof AuthenticatedFormsIndexRoute
@@ -309,6 +319,7 @@ export interface FileRouteTypes {
     | '/forms'
     | '/handovers'
     | '/in-house'
+    | '/maintenance-reports'
     | '/onboarding'
     | '/rooms'
     | '/shift-notes'
@@ -339,6 +350,7 @@ export interface FileRouteTypes {
     | '/departments'
     | '/handovers'
     | '/in-house'
+    | '/maintenance-reports'
     | '/onboarding'
     | '/rooms'
     | '/shift-notes'
@@ -370,6 +382,7 @@ export interface FileRouteTypes {
     | '/_authenticated/forms'
     | '/_authenticated/handovers'
     | '/_authenticated/in-house'
+    | '/_authenticated/maintenance-reports'
     | '/_authenticated/onboarding'
     | '/_authenticated/rooms'
     | '/_authenticated/shift-notes'
@@ -380,7 +393,7 @@ export interface FileRouteTypes {
     | '/_authenticated/forms/new'
     | '/_authenticated/handovers_/archived'
     | '/_authenticated/platform/companies'
-    | '/_authenticated/shift-notes/archived'
+    | '/_authenticated/shift-notes_/archived'
     | '/_authenticated/submissions/$submissionId'
     | '/_authenticated/team_/deactivated'
     | '/_authenticated/forms/'
@@ -501,6 +514,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/maintenance-reports': {
+      id: '/_authenticated/maintenance-reports'
+      path: '/maintenance-reports'
+      fullPath: '/maintenance-reports'
+      preLoaderRoute: typeof AuthenticatedMaintenanceReportsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/in-house': {
       id: '/_authenticated/in-house'
       path: '/in-house'
@@ -564,12 +584,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSubmissionsSubmissionIdRouteImport
       parentRoute: typeof AuthenticatedSubmissionsRoute
     }
-    '/_authenticated/shift-notes/archived': {
-      id: '/_authenticated/shift-notes/archived'
-      path: '/archived'
+    '/_authenticated/shift-notes_/archived': {
+      id: '/_authenticated/shift-notes_/archived'
+      path: '/shift-notes/archived'
       fullPath: '/shift-notes/archived'
       preLoaderRoute: typeof AuthenticatedShiftNotesArchivedRouteImport
-      parentRoute: typeof AuthenticatedShiftNotesRoute
+      parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/platform/companies': {
       id: '/_authenticated/platform/companies'
@@ -633,20 +653,6 @@ const AuthenticatedFormsRouteChildren: AuthenticatedFormsRouteChildren = {
 const AuthenticatedFormsRouteWithChildren =
   AuthenticatedFormsRoute._addFileChildren(AuthenticatedFormsRouteChildren)
 
-interface AuthenticatedShiftNotesRouteChildren {
-  AuthenticatedShiftNotesArchivedRoute: typeof AuthenticatedShiftNotesArchivedRoute
-}
-
-const AuthenticatedShiftNotesRouteChildren: AuthenticatedShiftNotesRouteChildren =
-  {
-    AuthenticatedShiftNotesArchivedRoute: AuthenticatedShiftNotesArchivedRoute,
-  }
-
-const AuthenticatedShiftNotesRouteWithChildren =
-  AuthenticatedShiftNotesRoute._addFileChildren(
-    AuthenticatedShiftNotesRouteChildren,
-  )
-
 interface AuthenticatedSubmissionsRouteChildren {
   AuthenticatedSubmissionsSubmissionIdRoute: typeof AuthenticatedSubmissionsSubmissionIdRoute
   AuthenticatedSubmissionsIndexRoute: typeof AuthenticatedSubmissionsIndexRoute
@@ -670,14 +676,16 @@ interface AuthenticatedRouteChildren {
   AuthenticatedFormsRoute: typeof AuthenticatedFormsRouteWithChildren
   AuthenticatedHandoversRoute: typeof AuthenticatedHandoversRoute
   AuthenticatedInHouseRoute: typeof AuthenticatedInHouseRoute
+  AuthenticatedMaintenanceReportsRoute: typeof AuthenticatedMaintenanceReportsRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
-  AuthenticatedShiftNotesRoute: typeof AuthenticatedShiftNotesRouteWithChildren
+  AuthenticatedShiftNotesRoute: typeof AuthenticatedShiftNotesRoute
   AuthenticatedSubmissionsRoute: typeof AuthenticatedSubmissionsRouteWithChildren
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
   AuthenticatedCompanyLogsRoute: typeof AuthenticatedCompanyLogsRoute
   AuthenticatedHandoversArchivedRoute: typeof AuthenticatedHandoversArchivedRoute
   AuthenticatedPlatformCompaniesRoute: typeof AuthenticatedPlatformCompaniesRoute
+  AuthenticatedShiftNotesArchivedRoute: typeof AuthenticatedShiftNotesArchivedRoute
   AuthenticatedTeamDeactivatedRoute: typeof AuthenticatedTeamDeactivatedRoute
 }
 
@@ -687,14 +695,16 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedFormsRoute: AuthenticatedFormsRouteWithChildren,
   AuthenticatedHandoversRoute: AuthenticatedHandoversRoute,
   AuthenticatedInHouseRoute: AuthenticatedInHouseRoute,
+  AuthenticatedMaintenanceReportsRoute: AuthenticatedMaintenanceReportsRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
-  AuthenticatedShiftNotesRoute: AuthenticatedShiftNotesRouteWithChildren,
+  AuthenticatedShiftNotesRoute: AuthenticatedShiftNotesRoute,
   AuthenticatedSubmissionsRoute: AuthenticatedSubmissionsRouteWithChildren,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
   AuthenticatedCompanyLogsRoute: AuthenticatedCompanyLogsRoute,
   AuthenticatedHandoversArchivedRoute: AuthenticatedHandoversArchivedRoute,
   AuthenticatedPlatformCompaniesRoute: AuthenticatedPlatformCompaniesRoute,
+  AuthenticatedShiftNotesArchivedRoute: AuthenticatedShiftNotesArchivedRoute,
   AuthenticatedTeamDeactivatedRoute: AuthenticatedTeamDeactivatedRoute,
 }
 

@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
+  FileText,
   Hotel,
   ShieldCheck,
   Users2,
+  Wrench,
 } from "lucide-react";
 
 export const Route = createFileRoute("/")({
@@ -33,7 +35,7 @@ function Index() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <header className="border-b bg-background/90 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4">
           <Link to="/" className="flex items-center gap-2 font-semibold">
             <img
@@ -59,17 +61,17 @@ function Index() {
       <section className="mx-auto grid max-w-7xl gap-10 px-4 py-20 lg:grid-cols-2 lg:items-center">
         <div>
           <p className="mb-4 inline-flex rounded-full border bg-card px-3 py-1 text-sm text-muted-foreground">
-            Built for retreats, boutique hotels and guest accommodation
+            Built for boutique hotels, retreats and guest accommodation teams
           </p>
 
           <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">
-            Hospitality operations, organised in one place.
+            Run daily hospitality operations from one clear workspace.
           </h1>
 
           <p className="mt-6 max-w-xl text-lg text-muted-foreground">
-            StayOps helps accommodation teams manage in-house guests, checklists,
-            handovers, rooms, departments and completed records without relying
-            on paper, spreadsheets or scattered messages.
+            StayOps helps teams manage handovers, shift notes, maintenance
+            reports, checklists, rooms, departments and operational records
+            without relying on paper, spreadsheets or scattered messages.
           </p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -86,7 +88,7 @@ function Index() {
           </div>
 
           <p className="mt-4 text-sm text-muted-foreground">
-            Access is currently provided after a demo and onboarding session.
+            Invite-only access for early clients and demo companies.
           </p>
         </div>
 
@@ -96,28 +98,29 @@ function Index() {
               <div>
                 <p className="font-semibold">Today’s Operations</p>
                 <p className="text-sm text-muted-foreground">
-                  Live overview for duty managers
+                  Live overview for managers and department teams
                 </p>
               </div>
+
               <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-800">
                 Active
               </span>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <MiniStat label="In-house guests" value="18" />
-              <MiniStat label="VIP guests" value="2" />
+              <MiniStat label="Open reports" value="6" />
+              <MiniStat label="Shift notes" value="4" />
               <MiniStat label="Checklists" value="34" />
             </div>
 
             <div className="mt-4 space-y-3">
               <PreviewRow
-                title="Spa Suite · Mrs Taylor"
-                detail="VIP guest · Dietary notes added"
+                title="Maintenance · Room 7 shower"
+                detail="Urgent · Assigned to Maintenance"
               />
               <PreviewRow
-                title="Room inspection"
-                detail="Completed by Housekeeping"
+                title="Housekeeping shift note"
+                detail="Late checkout rooms added for today"
               />
               <PreviewRow
                 title="Evening handover"
@@ -130,73 +133,100 @@ function Index() {
 
       <section className="border-y bg-card/50">
         <div className="mx-auto grid max-w-7xl gap-4 px-4 py-10 sm:grid-cols-3">
-          <Benefit text="Replace paper checklists" />
-          <Benefit text="Keep shift notes organised" />
-          <Benefit text="Give managers better visibility" />
+          <Benefit text="Reduce paper and WhatsApp handovers" />
+          <Benefit text="Give managers better operational visibility" />
+          <Benefit text="Keep staff focused on the right tasks" />
         </div>
       </section>
 
       <section className="mx-auto max-w-7xl px-4 py-20">
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-tight">
-            Everything your operations team needs day to day.
+            Practical tools for daily hotel operations.
           </h2>
+
           <p className="mt-3 text-muted-foreground">
-            Designed around practical hospitality workflows, not generic task
-            management.
+            StayOps is designed around the workflows hospitality teams already
+            deal with every day.
           </p>
         </div>
 
         <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           <FeatureCard
-            icon={<Hotel className="h-5 w-5" />}
-            title="In-House Daily"
-            description="Track occupied rooms, new guests, VIPs, activities, dietary information and housekeeping requests."
+            icon={<ClipboardCheck className="h-5 w-5" />}
+            title="Duty Manager Handovers"
+            description="Record guest issues, incidents, staffing problems, maintenance notes and outstanding tasks between shifts."
+          />
+
+          <FeatureCard
+            icon={<FileText className="h-5 w-5" />}
+            title="Department Shift Notes"
+            description="Managers can post notes to one or multiple departments. Staff only see notes relevant to their department."
+          />
+
+          <FeatureCard
+            icon={<Wrench className="h-5 w-5" />}
+            title="Maintenance Reporting"
+            description="Staff can report issues while managers assign tasks, update status, set priority and add internal notes."
           />
 
           <FeatureCard
             icon={<ClipboardList className="h-5 w-5" />}
             title="Forms & Checklists"
-            description="Create operational checklists for rooms, departments, inspections and daily tasks."
+            description="Create operational checklists for rooms, inspections, departments, safety checks and daily tasks."
           />
 
           <FeatureCard
-            icon={<ClipboardCheck className="h-5 w-5" />}
-            title="Completed Records"
-            description="View submitted forms, print reports and keep completed operational records in one place."
+            icon={<Hotel className="h-5 w-5" />}
+            title="In-House Daily"
+            description="Track occupied rooms, new guests, VIPs, dietary notes, activities and housekeeping requests."
           />
 
           <FeatureCard
             icon={<ShieldCheck className="h-5 w-5" />}
-            title="Duty Manager Handovers"
-            description="Record guest issues, incidents, maintenance notes, staffing problems and outstanding tasks."
+            title="Audit Logs & Archives"
+            description="Keep visibility over important actions with company logs, archived handovers and archived shift notes."
           />
 
           <FeatureCard
             icon={<Users2 className="h-5 w-5" />}
-            title="Team & Roles"
-            description="Invite staff, assign roles and organise users by department."
+            title="Team Roles"
+            description="Invite users as staff, managers or admins and control what each role can see or manage."
           />
 
           <FeatureCard
             icon={<Building2 className="h-5 w-5" />}
             title="Departments & Rooms"
-            description="Structure the workspace around your actual property, rooms and operational teams."
+            description="Structure the platform around your real property, departments, rooms and operational teams."
+          />
+
+          <FeatureCard
+            icon={<CheckCircle2 className="h-5 w-5" />}
+            title="Completed Records"
+            description="Review completed forms, submitted reports and operational records from one place."
           />
         </div>
       </section>
 
       <section className="bg-primary text-primary-foreground">
-        <div className="mx-auto max-w-7xl px-4 py-20">
-          <div className="max-w-2xl">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 lg:grid-cols-2 lg:items-center">
+          <div>
             <h2 className="text-3xl font-semibold tracking-tight">
-              Built for teams that currently rely on spreadsheets, WhatsApp and
-              paper.
+              Built for teams currently relying on spreadsheets, paper and
+              scattered messages.
             </h2>
+
             <p className="mt-4 text-primary-foreground/80">
-              StayOps gives small hospitality teams a simple system to manage
-              daily operations without needing complex enterprise software.
+              StayOps gives small hospitality teams a simple operational system
+              without the complexity of large enterprise platforms.
             </p>
+          </div>
+
+          <div className="grid gap-3">
+            <Highlight text="Role-based access for staff, managers and admins" />
+            <Highlight text="Department-specific communication" />
+            <Highlight text="Maintenance reports with staff assignment" />
+            <Highlight text="Archived records and audit visibility" />
           </div>
         </div>
       </section>
@@ -204,22 +234,35 @@ function Index() {
       <section className="mx-auto max-w-7xl px-4 py-20">
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-tight">
-            Simple early-access pricing.
+            Early-access setup for hospitality teams.
           </h2>
+
           <p className="mt-3 text-muted-foreground">
-            Pricing is flexible during early access and depends on property size,
-            setup requirements and support needs.
+            StayOps is currently offered through demo, onboarding and setup
+            support so the workspace matches your property and departments.
           </p>
         </div>
 
         <div className="mt-10 grid gap-4 md:grid-cols-3">
           <PricingCard
+            title="Demo Workspace"
+            price="Free"
+            description="See how StayOps works with realistic hospitality workflows."
+            features={[
+              "Guided walkthrough",
+              "Demo users and roles",
+              "Example departments",
+              "Example handovers and reports",
+            ]}
+          />
+
+          <PricingCard
             title="Founding Partner"
             price="Custom"
-            description="For early clients helping shape StayOps."
+            description="For early clients helping shape the product."
             features={[
-              "Preferential pricing",
-              "Setup support",
+              "Preferential early pricing",
+              "Workspace setup support",
               "Direct feedback channel",
               "Early feature access",
             ]}
@@ -227,26 +270,14 @@ function Index() {
           />
 
           <PricingCard
-            title="Small Property"
-            price="From £49/mo"
-            description="For small retreats, boutique hotels and accommodation teams."
-            features={[
-              "In-House Daily",
-              "Forms & Checklists",
-              "Handovers",
-              "Team roles",
-            ]}
-          />
-
-          <PricingCard
-            title="Multi-Team Operations"
+            title="Operational Setup"
             price="Custom"
-            description="For larger teams or properties needing more support."
+            description="For teams needing help setting up forms, rooms and departments."
             features={[
-              "Larger team setup",
-              "Priority support",
-              "Operational reports",
-              "Custom onboarding",
+              "Company workspace setup",
+              "Team and department setup",
+              "Forms and checklists",
+              "Training and onboarding",
             ]}
           />
         </div>
@@ -257,8 +288,9 @@ function Index() {
           <h2 className="text-3xl font-semibold tracking-tight">
             Ready to simplify your daily operations?
           </h2>
+
           <p className="mx-auto max-w-xl text-muted-foreground">
-            Request a demo and see how StayOps can fit your team’s daily
+            Request a demo and see how StayOps can support your team’s daily
             hospitality workflows.
           </p>
 
@@ -282,13 +314,24 @@ function Index() {
           </div>
 
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/privacy" className="hover:text-foreground hover:underline">
+            <Link
+              to="/privacy"
+              className="hover:text-foreground hover:underline"
+            >
               Privacy Policy
             </Link>
-            <Link to="/terms" className="hover:text-foreground hover:underline">
+
+            <Link
+              to="/terms"
+              className="hover:text-foreground hover:underline"
+            >
               Terms & Conditions
             </Link>
-            <Link to="/cookies" className="hover:text-foreground hover:underline">
+
+            <Link
+              to="/cookies"
+              className="hover:text-foreground hover:underline"
+            >
               Cookie Policy
             </Link>
           </div>
@@ -325,6 +368,17 @@ function Benefit({ text }: { text: string }) {
   );
 }
 
+function Highlight({ text }: { text: string }) {
+  return (
+    <div className="rounded-xl border border-primary-foreground/20 bg-primary-foreground/10 p-4 text-sm">
+      <div className="flex gap-2">
+        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>{text}</span>
+      </div>
+    </div>
+  );
+}
+
 function FeatureCard({
   icon,
   title,
@@ -339,7 +393,9 @@ function FeatureCard({
       <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
         {icon}
       </div>
+
       <h3 className="font-semibold">{title}</h3>
+
       <p className="mt-2 text-sm text-muted-foreground">{description}</p>
     </div>
   );
@@ -365,7 +421,9 @@ function PricingCard({
       }`}
     >
       <h3 className="font-semibold">{title}</h3>
+
       <p className="mt-3 text-3xl font-semibold">{price}</p>
+
       <p
         className={`mt-2 text-sm ${
           highlighted ? "text-primary-foreground/80" : "text-muted-foreground"

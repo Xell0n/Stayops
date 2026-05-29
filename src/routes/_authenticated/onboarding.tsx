@@ -1,5 +1,9 @@
-import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import {
+  createFileRoute,
+  Navigate,
+  useNavigate,
+} from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -50,12 +54,56 @@ function OnboardingPage() {
   const [slug, setSlug] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const pendingInviteToken =
-    typeof window !== "undefined"
-      ? localStorage.getItem("pending_invite_token")
-      : null;
+  const [checkingInvite, setCheckingInvite] = useState(true);
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(
+    null,
+  );
 
-  if (isLoading) {
+  useEffect(() => {
+    const checkPendingInvite = async () => {
+      const token = localStorage.getItem("pending_invite_token");
+
+      if (!token) {
+        setCheckingInvite(false);
+        return;
+      }
+
+      const { data: invite, error } = await supabase
+        .from("invitations")
+        .select("id, email, accepted_at")
+        .eq("token", token)
+        .maybeSingle();
+
+      if (error) {
+        toast.error(error.message);
+        localStorage.removeItem("pending_invite_token");
+        setCheckingInvite(false);
+        return;
+      }
+
+      if (!invite || invite.accepted_at) {
+        localStorage.removeItem("pending_invite_token");
+        setCheckingInvite(false);
+        return;
+      }
+
+      const currentEmail = user?.email?.trim().toLowerCase();
+      const inviteEmail = invite.email.trim().toLowerCase();
+
+      if (currentEmail && currentEmail !== inviteEmail) {
+        localStorage.removeItem("pending_invite_token");
+        setCheckingInvite(false);
+        return;
+      }
+
+      setPendingInviteToken(token);
+      setCheckingInvite(false);
+    };
+
+    void checkPendingInvite();
+  }, [user?.email]);
+
+  if (isLoading || checkingInvite) {
     return <div className="text-muted-foreground">Loading…</div>;
   }
 
@@ -141,6 +189,7 @@ function OnboardingPage() {
       <Card>
         <CardHeader>
           <CardTitle>Create your workspace</CardTitle>
+
           <CardDescription>
             Set up a company so your team can collaborate.
           </CardDescription>

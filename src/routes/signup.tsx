@@ -43,6 +43,7 @@ function SignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -57,25 +58,35 @@ function SignupPage() {
 
       const { data, error } = await supabase
         .from("invitations")
-        .select(`
+        .select(
+          `
           id,
           email,
           role,
           company_id,
           department_id,
           accepted_at
-        `)
+        `,
+        )
         .eq("token", inviteToken)
         .maybeSingle();
 
       if (error) {
         toast.error(error.message);
+        localStorage.removeItem("pending_invite_token");
         setLoadingInvite(false);
         return;
       }
 
-      if (!data || data.accepted_at) {
-        toast.error("Invite not found or already accepted");
+      if (!data) {
+        toast.error("Invite not found");
+        localStorage.removeItem("pending_invite_token");
+        setLoadingInvite(false);
+        return;
+      }
+
+      if (data.accepted_at) {
+        toast.error("This invite has already been accepted");
         localStorage.removeItem("pending_invite_token");
         setLoadingInvite(false);
         return;
@@ -86,7 +97,7 @@ function SignupPage() {
       setLoadingInvite(false);
     };
 
-    loadInvite();
+    void loadInvite();
   }, [inviteToken]);
 
   const onSubmit = async (e: FormEvent) => {
@@ -110,33 +121,55 @@ function SignupPage() {
       return;
     }
 
-    if (parsed.data.email.toLowerCase() !== invite.email.toLowerCase()) {
+    const cleanEmail = parsed.data.email.trim().toLowerCase();
+    const invitedEmail = invite.email.trim().toLowerCase();
+
+    if (cleanEmail !== invitedEmail) {
       toast.error("You must sign up using the invited email address.");
       return;
     }
 
     setBusy(true);
 
-    const { error } = await supabase.auth.signUp({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/invite/${inviteToken}`,
-        data: {
-          full_name: parsed.data.full_name,
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: parsed.data.password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/invite/${inviteToken}`,
+          data: {
+            full_name: parsed.data.full_name,
+            invite_token: inviteToken,
+          },
         },
-      },
-    });
+      });
 
-    setBusy(false);
+      if (error) throw error;
 
-    if (error) {
-      toast.error(error.message);
-      return;
+      localStorage.setItem("pending_invite_token", inviteToken);
+
+      if (data.session) {
+        toast.success("Account created. Accepting invite...");
+        window.location.replace(`/invite/${inviteToken}`);
+        return;
+      }
+
+      toast.success(
+        "Account created. Please check your email to confirm your account.",
+      );
+
+      navigate({
+        to: "/login",
+        search: {
+          invite: inviteToken,
+        },
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
     }
-
-    toast.success("Account created. Please check your email to confirm your account.");
-    navigate({ to: "/login" });
   };
 
   if (loadingInvite) {
@@ -155,7 +188,10 @@ function SignupPage() {
     <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-10">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle className="text-2xl">Create your StayOps account</CardTitle>
+          <CardTitle className="text-2xl">
+            Create your StayOps account
+          </CardTitle>
+
           <CardDescription>
             You have been invited to join this company.
           </CardDescription>
@@ -166,24 +202,28 @@ function SignupPage() {
             <p>
               <strong>Invited email:</strong> {invite.email}
             </p>
+
             <p>
-              <strong>Role:</strong> {invite.role}
+              <strong>Role:</strong> {formatRole(invite.role)}
             </p>
           </div>
 
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="full_name">Full name</Label>
+
               <Input
                 id="full_name"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+                placeholder="Your full name"
               />
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
+
               <Input
                 id="email"
                 type="email"
@@ -193,10 +233,15 @@ function SignupPage() {
                 readOnly
                 className="bg-muted"
               />
+
+              <p className="text-xs text-muted-foreground">
+                You must use the email address this invite was sent to.
+              </p>
             </div>
 
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
+
               <Input
                 id="password"
                 type="password"
@@ -204,6 +249,7 @@ function SignupPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder="At least 8 characters"
               />
             </div>
 
@@ -214,7 +260,11 @@ function SignupPage() {
 
           <p className="mt-4 text-center text-sm text-muted-foreground">
             Already have an account?{" "}
-            <Link to="/login" className="font-medium text-primary hover:underline">
+            <Link
+              to="/login"
+              search={{ invite: inviteToken }}
+              className="font-medium text-primary hover:underline"
+            >
               Sign in
             </Link>
           </p>
@@ -222,4 +272,10 @@ function SignupPage() {
       </Card>
     </div>
   );
+}
+
+function formatRole(role: string) {
+  return role
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -25,9 +25,56 @@ const schema = z.object({
 
 function LoginPage() {
   const navigate = useNavigate();
+
+  const inviteTokenFromUrl = new URLSearchParams(window.location.search).get(
+    "invite",
+  );
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
   const [busy, setBusy] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+
+  useEffect(() => {
+    const loadInvite = async () => {
+      if (!inviteTokenFromUrl) return;
+
+      localStorage.setItem("pending_invite_token", inviteTokenFromUrl);
+      setInviteLoading(true);
+
+      const { data, error } = await supabase
+        .from("invitations")
+        .select("email, accepted_at")
+        .eq("token", inviteTokenFromUrl)
+        .maybeSingle();
+
+      setInviteLoading(false);
+
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+
+      if (!data) {
+        toast.error("Invite not found");
+        localStorage.removeItem("pending_invite_token");
+        return;
+      }
+
+      if (data.accepted_at) {
+        toast.error("This invite has already been accepted");
+        localStorage.removeItem("pending_invite_token");
+        return;
+      }
+
+      setInviteEmail(data.email);
+      setEmail(data.email);
+    };
+
+    void loadInvite();
+  }, [inviteTokenFromUrl]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -39,84 +86,128 @@ function LoginPage() {
       return;
     }
 
+    const pendingInviteToken =
+      inviteTokenFromUrl || localStorage.getItem("pending_invite_token");
+
     setBusy(true);
 
-    const { data: signInData, error } = await supabase.auth.signInWithPassword(
-      parsed.data,
-    );
-
-    if (error) {
-      setBusy(false);
-      toast.error(error.message);
-      return;
-    }
-
-    const userId = signInData.session?.user.id;
-
-    if (userId) {
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("employment_status")
-        .eq("id", userId)
-        .maybeSingle();
-
-      if (profileError) {
-        setBusy(false);
-        toast.error(profileError.message);
-        return;
-      }
-
-      if (profile?.employment_status === "inactive") {
-        await supabase.auth.signOut();
-        localStorage.removeItem("pending_invite_token");
-        setBusy(false);
-        toast.error(
-          "Your account has been deactivated. Please contact your manager.",
-        );
-        return;
-      }
-    }
-
-    const pendingInviteToken = localStorage.getItem("pending_invite_token");
-
-    if (pendingInviteToken) {
-      const { data: invite } = await supabase
-        .from("invitations")
-        .select("id, accepted_at")
-        .eq("token", pendingInviteToken)
-        .maybeSingle();
-
-      if (invite && !invite.accepted_at) {
-        setBusy(false);
-
-        navigate({
-          to: "/invite/$token",
-          params: {
-            token: pendingInviteToken,
-          },
+    try {
+      const { data: signInData, error } =
+        await supabase.auth.signInWithPassword({
+          email: parsed.data.email.trim().toLowerCase(),
+          password: parsed.data.password,
         });
 
-        return;
+      if (error) throw error;
+
+      const userId = signInData.session?.user.id;
+
+      if (userId) {
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("employment_status")
+          .eq("id", userId)
+          .maybeSingle();
+
+        if (profileError) throw profileError;
+
+        if (profile?.employment_status === "inactive") {
+          await supabase.auth.signOut();
+          localStorage.removeItem("pending_invite_token");
+
+          toast.error(
+            "Your account has been deactivated. Please contact your manager.",
+          );
+
+          setBusy(false);
+          return;
+        }
       }
 
-      localStorage.removeItem("pending_invite_token");
-    }
+      if (pendingInviteToken) {
+        localStorage.setItem("pending_invite_token", pendingInviteToken);
 
-    setBusy(false);
-    navigate({ to: "/dashboard" });
+        const { data: invite, error: inviteError } = await supabase
+          .from("invitations")
+          .select("email, accepted_at")
+          .eq("token", pendingInviteToken)
+          .maybeSingle();
+
+        if (inviteError) throw inviteError;
+
+        if (invite && !invite.accepted_at) {
+          const loggedInEmail = signInData.session?.user.email
+            ?.trim()
+            .toLowerCase();
+
+          const invitedEmail = invite.email.trim().toLowerCase();
+
+          if (loggedInEmail && loggedInEmail !== invitedEmail) {
+            await supabase.auth.signOut();
+
+            toast.error(
+              `This invite is for ${invite.email}. Please log in with that email address.`,
+            );
+
+            setBusy(false);
+            return;
+          }
+
+          window.location.replace(`/invite/${pendingInviteToken}`);
+          return;
+        }
+
+        localStorage.removeItem("pending_invite_token");
+      }
+
+      navigate({ to: "/dashboard" });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Something went wrong";
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const signupLink = inviteTokenFromUrl
+    ? {
+        to: "/signup" as const,
+        search: { invite: inviteTokenFromUrl },
+      }
+    : {
+        to: "/demo-request" as const,
+      };
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-10">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle className="text-2xl">Sign in to StayOps</CardTitle>
+
           <CardDescription>
-            Welcome back. Enter your email and password.
+            {inviteTokenFromUrl
+              ? "Sign in with the invited email address to accept your invite."
+              : "Welcome back. Enter your email and password."}
           </CardDescription>
         </CardHeader>
 
         <CardContent>
+          {inviteTokenFromUrl && (
+            <div className="mb-4 rounded-lg border bg-muted/30 p-3 text-sm">
+              {inviteLoading ? (
+                <p className="text-muted-foreground">Checking invite...</p>
+              ) : inviteEmail ? (
+                <p>
+                  <strong>Invited email:</strong> {inviteEmail}
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  Invite details could not be loaded.
+                </p>
+              )}
+            </div>
+          )}
+
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
@@ -127,6 +218,8 @@ function LoginPage() {
                 autoComplete="email"
                 required
                 value={email}
+                readOnly={Boolean(inviteEmail)}
+                className={inviteEmail ? "bg-muted" : ""}
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
@@ -150,12 +243,12 @@ function LoginPage() {
           </form>
 
           <p className="mt-4 text-center text-sm text-muted-foreground">
-            Need access?{" "}
+            {inviteTokenFromUrl ? "Need to create the account?" : "Need access?"}{" "}
             <Link
-              to="/demo-request"
+              {...signupLink}
               className="font-medium text-primary hover:underline"
             >
-              Request a demo
+              {inviteTokenFromUrl ? "Create account" : "Request a demo"}
             </Link>
           </p>
         </CardContent>
