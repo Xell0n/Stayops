@@ -4,15 +4,38 @@ import { Resend } from "npm:resend";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+const allowedRoles = new Set(["company_admin", "manager", "staff"]);
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+    },
+  });
+}
+
+function escapeHtml(value: unknown) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", {
-      headers: corsHeaders,
-    });
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
   try {
@@ -22,62 +45,140 @@ Deno.serve(async (req) => {
     const appUrl = Deno.env.get("VITE_APP_URL") || "https://stayops.co.uk";
 
     if (!supabaseUrl || !serviceRoleKey) {
-      throw new Error("Missing Supabase environment variables");
+      return jsonResponse({ error: "Missing Supabase environment variables" }, 500);
     }
 
     if (!resendApiKey) {
-      throw new Error("Missing RESEND_API_KEY");
+      return jsonResponse({ error: "Missing RESEND_API_KEY" }, 500);
     }
 
-    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
-    const resend = new Resend(resendApiKey);
+    const authHeader = req.headers.get("Authorization");
 
-    const body = await req.json();
-
-    const email = String(body.email ?? "").trim().toLowerCase();
-    const role = body.role;
-    const departmentId = body.department_id ?? body.departmentId ?? null;
-    const companyId = body.company_id ?? body.companyId;
-    const companyName = body.company_name ?? body.companyName;
-    const existingToken = body.inviteToken ?? body.token ?? null;
-
-    if (!email || !role || !companyId || !companyName) {
-      throw new Error(
-        `Missing required invite fields. Received: email=${!!email}, role=${!!role}, companyId=${!!companyId}, companyName=${!!companyName}`,
-      );
+    if (!authHeader?.startsWith("Bearer ")) {
+      return jsonResponse({ error: "Missing authorization header" }, 401);
     }
 
-    let inviteToken = existingToken;
+    const accessToken = authHeader.slice("Bearer ".length).trim();
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
 
-    if (!inviteToken) {
-      const newToken = crypto.randomUUID();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabaseAdmin.auth.getUser(accessToken);
 
-      const { data: invite, error: inviteError } = await supabaseAdmin
-        .from("invitations")
-        .insert({
-          email,
-          role,
-          department_id: departmentId,
-          company_id: companyId,
-          token: newToken,
-        })
-        .select("token")
-        .single();
+    if (userError || !user) {
+      return jsonResponse({ error: "Invalid user session" }, 401);
+    }
 
-      if (inviteError) {
-        throw new Error(inviteError.message);
+    const body = await req.json().catch(() => null);
+    const email = String(body?.email ?? "")
+      .trim()
+      .toLowerCase();
+    const role = String(body?.role ?? "");
+    const companyId = String(body?.company_id ?? body?.companyId ?? "").trim();
+    const departmentIdValue = body?.department_id ?? body?.departmentId ?? null;
+    const departmentId = departmentIdValue ? String(departmentIdValue).trim() : null;
+
+    if (!email || !companyId || !allowedRoles.has(role)) {
+      return jsonResponse({ error: "Invalid invitation details" }, 400);
+    }
+
+    const [
+      { data: platformRole, error: platformRoleError },
+      { data: companyAdminRole, error: companyAdminRoleError },
+      { data: callerProfile, error: callerProfileError },
+    ] = await Promise.all([
+      supabaseAdmin
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("role", "platform_admin")
+        .limit(1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("company_id", companyId)
+        .eq("role", "company_admin")
+        .maybeSingle(),
+      supabaseAdmin.from("profiles").select("employment_status").eq("id", user.id).maybeSingle(),
+    ]);
+
+    if (platformRoleError || companyAdminRoleError || callerProfileError) {
+      return jsonResponse({ error: "Unable to verify permissions" }, 500);
+    }
+
+    if (callerProfile?.employment_status !== "active") {
+      return jsonResponse({ error: "Your account is not active." }, 403);
+    }
+
+    if (!platformRole && !companyAdminRole) {
+      return jsonResponse({ error: "You do not have permission to invite users." }, 403);
+    }
+
+    const { data: company, error: companyError } = await supabaseAdmin
+      .from("companies")
+      .select("id, name")
+      .eq("id", companyId)
+      .maybeSingle();
+
+    if (companyError) {
+      return jsonResponse({ error: companyError.message }, 500);
+    }
+
+    if (!company) {
+      return jsonResponse({ error: "Company not found" }, 404);
+    }
+
+    if (departmentId) {
+      const { data: department, error: departmentError } = await supabaseAdmin
+        .from("departments")
+        .select("id")
+        .eq("id", departmentId)
+        .eq("company_id", companyId)
+        .maybeSingle();
+
+      if (departmentError) {
+        return jsonResponse({ error: departmentError.message }, 500);
       }
 
-      inviteToken = invite.token;
+      if (!department) {
+        return jsonResponse({ error: "Department does not belong to this company" }, 400);
+      }
     }
 
-    const acceptInviteUrl = `${appUrl}/invite/${inviteToken}`;
-    const signupUrl = `${appUrl}/signup?invite=${inviteToken}`;
+    const inviteToken = crypto.randomUUID();
+    const { data: invite, error: inviteError } = await supabaseAdmin
+      .from("invitations")
+      .insert({
+        email,
+        role,
+        department_id: departmentId,
+        company_id: companyId,
+        token: inviteToken,
+      })
+      .select("id, token")
+      .single();
+
+    if (inviteError) {
+      return jsonResponse({ error: inviteError.message }, 400);
+    }
+
+    const acceptInviteUrl = `${appUrl}/invite/${invite.token}`;
+    const signupUrl = `${appUrl}/signup?invite=${invite.token}`;
+    const companyName = escapeHtml(company.name);
+    const resend = new Resend(resendApiKey);
 
     const { error: emailError } = await resend.emails.send({
       from: "StayOps <noreply@stayops.co.uk>",
       to: email,
-      subject: `You have been invited to ${companyName}`,
+      subject: `You have been invited to ${company.name}`,
       html: `
         <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #111827;">
           <h2>You have been invited to StayOps</h2>
@@ -116,29 +217,22 @@ Deno.serve(async (req) => {
     });
 
     if (emailError) {
-      throw new Error(emailError.message);
+      return jsonResponse({ error: emailError.message }, 502);
     }
 
-    return Response.json(
-      {
-        success: true,
-        inviteToken,
-        acceptInviteUrl,
-        signupUrl,
-      },
-      {
-        headers: corsHeaders,
-      },
-    );
+    return jsonResponse({
+      success: true,
+      inviteId: invite.id,
+      inviteToken: invite.token,
+      acceptInviteUrl,
+      signupUrl,
+    });
   } catch (err) {
-    return Response.json(
+    return jsonResponse(
       {
         error: err instanceof Error ? err.message : "Unknown error",
       },
-      {
-        status: 500,
-        headers: corsHeaders,
-      },
+      500,
     );
   }
 });

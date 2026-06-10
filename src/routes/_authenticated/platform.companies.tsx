@@ -264,38 +264,20 @@ function PlatformCompaniesPage() {
     try {
       const email = inviteEmail.trim().toLowerCase();
 
-      const { data: invite, error: inviteError } = await supabase
-        .from("invitations")
-        .insert({
-          company_id: selectedCompany.id,
-          email,
-          role: inviteRole,
-          department_id: inviteDepartmentId || null,
-        })
-        .select("id, token")
-        .single();
-
-      if (inviteError) throw inviteError;
-
-      const inviteUrl = `${window.location.origin}/invite/${invite.token}`;
-
-      const { error: emailError } = await supabase.functions.invoke(
+      const { data, error } = await supabase.functions.invoke(
         "send-invite-email",
         {
           body: {
             email,
             role: inviteRole,
             companyId: selectedCompany.id,
-            companyName: selectedCompany.name,
             departmentId: inviteDepartmentId || null,
-            inviteId: invite.id,
-            inviteToken: invite.token,
-            inviteUrl,
           },
         },
       );
 
-      if (emailError) throw emailError;
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
 
       setInviteEmail("");
       setInviteRole("staff");

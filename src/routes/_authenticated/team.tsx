@@ -146,38 +146,20 @@ function TeamPage() {
     setBusy(true);
 
     try {
-      const { data: invite, error: inviteError } = await supabase
-        .from("invitations")
-        .insert({
-          company_id: companyId,
-          email: cleanEmail,
-          role: inviteRole,
-          department_id: inviteDepartmentId || null,
-        })
-        .select("id, token")
-        .single();
-
-      if (inviteError) throw inviteError;
-
-      const inviteUrl = `${window.location.origin}/invite/${invite.token}`;
-
-      const { error: emailError } = await supabase.functions.invoke(
+      const { data, error } = await supabase.functions.invoke(
         "send-invite-email",
         {
           body: {
             email: cleanEmail,
             role: inviteRole,
             companyId,
-            companyName: membership.company.name,
             departmentId: inviteDepartmentId || null,
-            inviteId: invite.id,
-            inviteToken: invite.token,
-            inviteUrl,
           },
         },
       );
 
-      if (emailError) throw emailError;
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
 
       await createCompanyAuditLog({
         companyId,
