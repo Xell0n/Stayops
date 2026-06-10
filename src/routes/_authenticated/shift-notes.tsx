@@ -57,6 +57,11 @@ function ShiftNotesPage() {
     Boolean(membership?.isCompanyAdmin) ||
     hasRole(membership?.roles ?? [], "platform_admin", "company_admin", "manager");
 
+  const canViewAllNotes =
+    Boolean(membership?.isPlatformAdmin) ||
+    Boolean(membership?.isCompanyAdmin) ||
+    hasRole(membership?.roles ?? [], "manager");
+
   const canManageNotes =
     Boolean(membership?.isPlatformAdmin) ||
     Boolean(membership?.isCompanyAdmin) ||
@@ -85,12 +90,21 @@ function ShiftNotesPage() {
   });
 
   const { data: notes = [], isLoading } = useQuery<ShiftNote[]>({
-    queryKey: ["shift-notes", companyId],
-    enabled: !!companyId,
+    queryKey: [
+      "shift-notes",
+      companyId,
+      canViewAllNotes,
+      userDepartmentId,
+    ],
+    enabled:
+      !!companyId &&
+      (canViewAllNotes || Boolean(userDepartmentId)),
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("shift_notes")
-        .select(`
+        .select(
+          canViewAllNotes
+            ? `
           id,
           title,
           note,
@@ -105,10 +119,36 @@ function ShiftNotesPage() {
               name
             )
           )
-        `)
+        `
+            : `
+          id,
+          title,
+          note,
+          priority,
+          created_at,
+          created_by,
+          archived_at,
+          shift_note_departments!inner (
+            department_id,
+            departments (
+              id,
+              name
+            )
+          )
+        `,
+        )
         .eq("company_id", companyId!)
         .is("archived_at", null)
         .order("created_at", { ascending: false });
+
+      if (!canViewAllNotes && userDepartmentId) {
+        query = query.eq(
+          "shift_note_departments.department_id",
+          userDepartmentId,
+        );
+      }
+
+      const { data, error } = await query;
 
       if (error) throw error;
       return data ?? [];
@@ -124,9 +164,9 @@ function ShiftNotesPage() {
       );
 
       const canSeeNote =
-        canCreateNotes ||
-        !userDepartmentId ||
-        noteDepartmentIds.includes(userDepartmentId);
+        canViewAllNotes ||
+        (Boolean(userDepartmentId) &&
+          noteDepartmentIds.includes(userDepartmentId!));
 
       if (!canSeeNote) return false;
 
@@ -143,7 +183,7 @@ function ShiftNotesPage() {
 
       return matchesSearch;
     });
-  }, [notes, search, canCreateNotes, userDepartmentId]);
+  }, [notes, search, canViewAllNotes, userDepartmentId]);
 
   if (membershipLoading) {
     return <div className="text-muted-foreground">Loading…</div>;

@@ -384,7 +384,7 @@ function FormsPage() {
                         </Button>
                       )}
 
-                      {form.status !== "archived" && (
+                      {form.status === "published" && (
                         <Button asChild size="sm">
                           <Link
                             to="/forms/$formId/complete"

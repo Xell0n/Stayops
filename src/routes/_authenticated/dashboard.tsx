@@ -64,11 +64,15 @@ interface ShiftNote {
   note: string;
   priority: string;
   created_at: string;
+  shift_note_departments: {
+    department_id: string;
+  }[];
 }
 
 function DashboardPage() {
   const { data, isLoading } = useMembership();
   const companyId = data?.company?.id;
+  const userDepartmentId = data?.profile?.department_id ?? null;
 
   const canViewHandovers =
     Boolean(data?.isPlatformAdmin) ||
@@ -79,6 +83,11 @@ function DashboardPage() {
     Boolean(data?.isPlatformAdmin) ||
     Boolean(data?.isCompanyAdmin) ||
     hasRole(data?.roles ?? [], "platform_admin", "company_admin", "manager");
+
+  const canViewAllShiftNotes =
+    Boolean(data?.isPlatformAdmin) ||
+    Boolean(data?.isCompanyAdmin) ||
+    hasRole(data?.roles ?? [], "manager");
 
   const { data: inHouseRows = [] } = useQuery<InHouseRow[]>({
     queryKey: ["dashboard-in-house", companyId],
@@ -145,22 +154,77 @@ function DashboardPage() {
     },
   });
 
-  const { data: shiftNotes = [] } = useQuery<ShiftNote[]>({
-    queryKey: ["dashboard-shift-notes", companyId],
-    enabled: !!companyId,
+  const { data: allShiftNotes = [] } = useQuery<ShiftNote[]>({
+    queryKey: [
+      "dashboard-shift-notes",
+      companyId,
+      canViewAllShiftNotes,
+      userDepartmentId,
+    ],
+    enabled:
+      !!companyId &&
+      (canViewAllShiftNotes || Boolean(userDepartmentId)),
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("shift_notes")
-        .select("id, title, note, priority, created_at")
+        .select(
+          canViewAllShiftNotes
+            ? `
+          id,
+          title,
+          note,
+          priority,
+          created_at,
+          shift_note_departments (
+            department_id
+          )
+        `
+            : `
+          id,
+          title,
+          note,
+          priority,
+          created_at,
+          shift_note_departments!inner (
+            department_id
+          )
+        `,
+        )
         .eq("company_id", companyId!)
         .is("archived_at", null)
-        .order("created_at", { ascending: false })
-        .limit(4);
+        .order("created_at", { ascending: false });
+
+      if (!canViewAllShiftNotes && userDepartmentId) {
+        query = query.eq(
+          "shift_note_departments.department_id",
+          userDepartmentId,
+        );
+      }
+
+      const { data, error } = await query;
 
       if (error) throw error;
       return data ?? [];
     },
   });
+
+  const shiftNotes = useMemo(() => {
+    if (canViewAllShiftNotes) {
+      return allShiftNotes.slice(0, 4);
+    }
+
+    if (!userDepartmentId) {
+      return [];
+    }
+
+    return allShiftNotes
+      .filter((note) =>
+        note.shift_note_departments.some(
+          (row) => row.department_id === userDepartmentId,
+        ),
+      )
+      .slice(0, 4);
+  }, [allShiftNotes, canViewAllShiftNotes, userDepartmentId]);
 
   const vipGuests = inHouseRows.filter((row) => row.new_guest === "VIP").length;
   const newGuests = inHouseRows.filter((row) => row.new_guest === "Yes").length;

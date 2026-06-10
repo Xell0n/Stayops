@@ -1,4 +1,9 @@
-import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  useNavigate,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -28,7 +33,7 @@ function CompleteFormPage() {
   const navigate = useNavigate();
 
   const { user } = useAuth();
-  const { data: membership } = useMembership();
+  const { data: membership, isLoading: membershipLoading } = useMembership();
   const companyId = membership?.company?.id;
 
   const [busy, setBusy] = useState(false);
@@ -42,13 +47,19 @@ function CompleteFormPage() {
     }
   }, [membership?.profile?.full_name, staffMemberName]);
 
-  const { data: form } = useQuery({
-    queryKey: ["form", formId],
+  const {
+    data: form,
+    isLoading: formLoading,
+    error: formError,
+  } = useQuery({
+    queryKey: ["form", formId, companyId],
+    enabled: !!companyId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("forms")
         .select("*")
         .eq("id", formId)
+        .eq("company_id", companyId!)
         .single();
 
       if (error) throw error;
@@ -58,6 +69,7 @@ function CompleteFormPage() {
 
   const { data: fields = [] } = useQuery({
     queryKey: ["form-fields", formId],
+    enabled: form?.status === "published",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("form_fields")
@@ -72,7 +84,10 @@ function CompleteFormPage() {
 
   const { data: rooms = [] } = useQuery({
     queryKey: ["rooms", companyId],
-    enabled: !!companyId && !!form?.include_room,
+    enabled:
+      !!companyId &&
+      form?.status === "published" &&
+      !!form.include_room,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("rooms")
@@ -101,6 +116,21 @@ function CompleteFormPage() {
     setBusy(true);
 
     try {
+      const { data: currentForm, error: formStatusError } = await supabase
+        .from("forms")
+        .select("status")
+        .eq("id", formId)
+        .eq("company_id", companyId)
+        .single();
+
+      if (formStatusError) throw formStatusError;
+
+      if (currentForm.status !== "published") {
+        toast.error("This form is not available for completion.");
+        navigate({ to: "/forms" });
+        return;
+      }
+
       const { data: submission, error: submissionError } = await supabase
         .from("form_submissions")
         .insert({
@@ -136,6 +166,40 @@ function CompleteFormPage() {
       setBusy(false);
     }
   };
+
+  if (membershipLoading || formLoading) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Loading form...
+      </p>
+    );
+  }
+
+  if (!membership?.company) {
+    return <Navigate to="/onboarding" />;
+  }
+
+  if (formError || !form || form.status !== "published") {
+    return (
+      <div className="mx-auto max-w-lg">
+        <Card>
+          <CardHeader>
+            <CardTitle>Form unavailable</CardTitle>
+            <CardDescription>
+              This form is not published or is no longer available for
+              completion.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent>
+            <Button onClick={() => navigate({ to: "/forms" })}>
+              Back to forms
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
