@@ -86,9 +86,6 @@ function LoginPage() {
       return;
     }
 
-    const pendingInviteToken =
-      inviteTokenFromUrl || localStorage.getItem("pending_invite_token");
-
     setBusy(true);
 
     try {
@@ -99,6 +96,20 @@ function LoginPage() {
         });
 
       if (error) throw error;
+
+      const metadataInviteToken =
+        typeof signInData.user?.user_metadata?.invite_token === "string"
+          ? signInData.user.user_metadata.invite_token.trim()
+          : "";
+
+      const storedInviteToken = localStorage.getItem("pending_invite_token");
+      const pendingInviteTokens = Array.from(
+        new Set(
+          [inviteTokenFromUrl, storedInviteToken, metadataInviteToken].filter(
+            (token): token is string => Boolean(token),
+          ),
+        ),
+      );
 
       const userId = signInData.session?.user.id;
 
@@ -124,9 +135,7 @@ function LoginPage() {
         }
       }
 
-      if (pendingInviteToken) {
-        localStorage.setItem("pending_invite_token", pendingInviteToken);
-
+      for (const pendingInviteToken of pendingInviteTokens) {
         const { data: invite, error: inviteError } = await supabase
           .from("invitations")
           .select("email, accepted_at")
@@ -135,14 +144,20 @@ function LoginPage() {
 
         if (inviteError) throw inviteError;
 
-        if (invite && !invite.accepted_at) {
-          const loggedInEmail = signInData.session?.user.email
-            ?.trim()
-            .toLowerCase();
+        if (!invite || invite.accepted_at) {
+          if (storedInviteToken === pendingInviteToken) {
+            localStorage.removeItem("pending_invite_token");
+          }
+          continue;
+        }
 
-          const invitedEmail = invite.email.trim().toLowerCase();
+        const loggedInEmail = signInData.session?.user.email
+          ?.trim()
+          .toLowerCase();
+        const invitedEmail = invite.email.trim().toLowerCase();
 
-          if (loggedInEmail && loggedInEmail !== invitedEmail) {
+        if (loggedInEmail && loggedInEmail !== invitedEmail) {
+          if (pendingInviteToken === inviteTokenFromUrl) {
             await supabase.auth.signOut();
 
             toast.error(
@@ -153,13 +168,15 @@ function LoginPage() {
             return;
           }
 
-          window.location.replace(`/invite/${pendingInviteToken}`);
-          return;
+          continue;
         }
 
-        localStorage.removeItem("pending_invite_token");
+        localStorage.setItem("pending_invite_token", pendingInviteToken);
+        window.location.replace(`/invite/${pendingInviteToken}`);
+        return;
       }
 
+      localStorage.removeItem("pending_invite_token");
       navigate({ to: "/dashboard" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
