@@ -300,12 +300,29 @@ function PlatformCompaniesPage() {
     }
   };
 
-  const updateMemberRole = async (memberId: string, role: AppRole) => {
+  const updateMemberRole = async (member: Member, role: AppRole) => {
     if (!selectedCompanyId) return;
+
+    const oldRole = member.role ?? "staff";
+
+    if (oldRole === role) return;
+
+    const adminMembers = members.filter(
+      (companyMember) => companyMember.role === "company_admin",
+    );
+
+    if (
+      oldRole === "company_admin" &&
+      role !== "company_admin" &&
+      adminMembers.length <= 1
+    ) {
+      toast.error("A company must always have at least one admin.");
+      return;
+    }
 
     const { error } = await supabase.from("user_roles").upsert(
       {
-        user_id: memberId,
+        user_id: member.id,
         company_id: selectedCompanyId,
         role,
       },
@@ -687,7 +704,7 @@ function PlatformCompaniesPage() {
                                 value={member.role ?? "staff"}
                                 onChange={(e) =>
                                   updateMemberRole(
-                                    member.id,
+                                    member,
                                     e.target.value as AppRole,
                                   )
                                 }

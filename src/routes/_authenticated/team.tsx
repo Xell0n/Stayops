@@ -192,6 +192,19 @@ function TeamPage() {
 
     if (oldRole === role) return;
 
+    const adminMembers = members.filter(
+      (teamMember) => teamMember.role === "company_admin",
+    );
+
+    if (
+      oldRole === "company_admin" &&
+      role !== "company_admin" &&
+      adminMembers.length <= 1
+    ) {
+      toast.error("A company must always have at least one admin.");
+      return;
+    }
+
     const { error } = await supabase.from("user_roles").upsert(
       {
         user_id: member.id,

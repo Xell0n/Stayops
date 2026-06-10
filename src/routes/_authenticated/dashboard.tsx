@@ -250,6 +250,10 @@ function DashboardPage() {
     return <div className="text-muted-foreground">Loading…</div>;
   }
 
+  if (data?.isPlatformAdmin && !data.profile?.company_id) {
+    return <Navigate to="/platform/companies" />;
+  }
+
   if (!data?.company) {
     return <Navigate to="/onboarding" />;
   }

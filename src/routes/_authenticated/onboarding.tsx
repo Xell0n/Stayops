@@ -29,6 +29,9 @@ function OnboardingPage() {
   const userId = user?.id;
   const userEmail = user?.email?.trim().toLowerCase() ?? "";
   const companyId = membership?.company?.id;
+  const profileCompanyId = membership?.profile?.company_id;
+  const isCompanylessPlatformAdmin =
+    Boolean(membership?.isPlatformAdmin) && !profileCompanyId;
   const metadataInviteToken =
     typeof user?.user_metadata?.invite_token === "string"
       ? user.user_metadata.invite_token.trim()
@@ -37,6 +40,12 @@ function OnboardingPage() {
   useEffect(() => {
     const checkPendingInvite = async () => {
       if (!userId) {
+        setCheckingInvite(false);
+        return;
+      }
+
+      if (isCompanylessPlatformAdmin) {
+        localStorage.removeItem("pending_invite_token");
         setCheckingInvite(false);
         return;
       }
@@ -119,7 +128,13 @@ function OnboardingPage() {
     };
 
     void checkPendingInvite();
-  }, [companyId, metadataInviteToken, userEmail, userId]);
+  }, [
+    companyId,
+    isCompanylessPlatformAdmin,
+    metadataInviteToken,
+    userEmail,
+    userId,
+  ]);
 
   if (isLoading || checkingInvite) {
     return <div className="text-muted-foreground">Loading...</div>;
@@ -127,6 +142,10 @@ function OnboardingPage() {
 
   if (membership?.company) {
     return <Navigate to="/dashboard" />;
+  }
+
+  if (isCompanylessPlatformAdmin) {
+    return <Navigate to="/platform/companies" />;
   }
 
   if (pendingInviteToken) {

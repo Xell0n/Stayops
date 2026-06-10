@@ -112,15 +112,19 @@ function LoginPage() {
       );
 
       const userId = signInData.session?.user.id;
+      let profileCompanyId: string | null = null;
+      let isPlatformAdmin = false;
 
       if (userId) {
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
-          .select("employment_status")
+          .select("employment_status, company_id")
           .eq("id", userId)
           .maybeSingle();
 
         if (profileError) throw profileError;
+
+        profileCompanyId = profile?.company_id ?? null;
 
         if (profile?.employment_status === "inactive") {
           await supabase.auth.signOut();
@@ -133,6 +137,18 @@ function LoginPage() {
           setBusy(false);
           return;
         }
+
+        const { data: platformRole, error: platformRoleError } = await supabase
+          .from("user_roles")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("role", "platform_admin")
+          .limit(1)
+          .maybeSingle();
+
+        if (platformRoleError) throw platformRoleError;
+
+        isPlatformAdmin = Boolean(platformRole);
       }
 
       for (const pendingInviteToken of pendingInviteTokens) {
@@ -177,6 +193,12 @@ function LoginPage() {
       }
 
       localStorage.removeItem("pending_invite_token");
+
+      if (isPlatformAdmin && !profileCompanyId) {
+        navigate({ to: "/platform/companies" });
+        return;
+      }
+
       navigate({ to: "/dashboard" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
