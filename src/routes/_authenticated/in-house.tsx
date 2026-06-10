@@ -1,20 +1,14 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useMemo, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { useMembership } from "@/hooks/use-membership";
+import { hasRole, useMembership } from "@/hooks/use-membership";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/in-house")({
@@ -43,9 +37,28 @@ interface InHouseRow {
   dietary_information: string | null;
   housekeeping_requests: string | null;
   general_guest_info: string | null;
+  adults: number;
+  children: number;
+  pets: number;
   status: GuestStatus;
   created_at: string;
   rooms?: { name: string } | null;
+}
+
+interface MealSeatSummary {
+  id: string;
+  breakfast_seats: number | null;
+  lunch_seats: number | null;
+  dinner_seats: number | null;
+}
+
+interface StageSummary {
+  rows: InHouseRow[];
+  rooms: number;
+  adults: number;
+  children: number;
+  pets: number;
+  guests: number;
 }
 
 function InHousePage() {
@@ -53,6 +66,11 @@ function InHousePage() {
   const { data: membership, isLoading: membershipLoading } = useMembership();
   const companyId = membership?.company?.id;
   const qc = useQueryClient();
+  const reportDate = getLocalDate();
+  const canManageMealSeats =
+    Boolean(membership?.isPlatformAdmin) ||
+    Boolean(membership?.isCompanyAdmin) ||
+    hasRole(membership?.roles ?? [], "platform_admin", "company_admin", "manager");
 
   const [roomId, setRoomId] = useState("");
   const [guestName, setGuestName] = useState("");
@@ -65,7 +83,14 @@ function InHousePage() {
   const [dietaryInformation, setDietaryInformation] = useState("");
   const [housekeepingRequests, setHousekeepingRequests] = useState("");
   const [generalGuestInfo, setGeneralGuestInfo] = useState("");
+  const [adults, setAdults] = useState(1);
+  const [children, setChildren] = useState(0);
+  const [pets, setPets] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [mealSeatsBusy, setMealSeatsBusy] = useState(false);
+  const [breakfastSeats, setBreakfastSeats] = useState("");
+  const [lunchSeats, setLunchSeats] = useState("");
+  const [dinnerSeats, setDinnerSeats] = useState("");
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | GuestStatus>("active");
@@ -96,7 +121,8 @@ function InHousePage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("in_house_daily")
-        .select(`
+        .select(
+          `
           id,
           room_id,
           guest_name,
@@ -109,14 +135,34 @@ function InHousePage() {
           dietary_information,
           housekeeping_requests,
           general_guest_info,
+          adults,
+          children,
+          pets,
           status,
           created_at,
           rooms (
             name
           )
-        `)
+        `,
+        )
         .eq("company_id", companyId!)
         .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: mealSeatSummary = null } = useQuery<MealSeatSummary | null>({
+    queryKey: ["in-house-meal-seats", companyId, reportDate],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("in_house_daily_summary")
+        .select("id, breakfast_seats, lunch_seats, dinner_seats")
+        .eq("company_id", companyId!)
+        .eq("report_date", reportDate)
+        .maybeSingle();
 
       if (error) throw error;
       return data;
@@ -145,6 +191,65 @@ function InHousePage() {
   }, [rows, search, statusFilter, stageFilter, guestFilter]);
 
   const activeRows = rows.filter((row) => row.status === "active");
+  const groupedRows = useMemo(
+    () =>
+      [
+        ["arrival", "Arrivals"],
+        ["stayover", "Stayovers"],
+        ["departure", "Departures"],
+        ["checked_out", "Checked out"],
+      ] as const,
+    [],
+  );
+  const stageSummaries = useMemo(() => {
+    const summaries = new Map<GuestStage, StageSummary>();
+
+    for (const [stage] of groupedRows) {
+      const stageRows = filteredRows.filter((row) => row.guest_stage === stage);
+      summaries.set(stage, summarizeRows(stageRows));
+    }
+
+    return summaries;
+  }, [filteredRows, groupedRows]);
+  const activeStageSummaries = useMemo(
+    () => ({
+      arrival: summarizeRows(activeRows.filter((row) => row.guest_stage === "arrival")),
+      stayover: summarizeRows(activeRows.filter((row) => row.guest_stage === "stayover")),
+      departure: summarizeRows(activeRows.filter((row) => row.guest_stage === "departure")),
+    }),
+    [activeRows],
+  );
+  const automaticMealSeats = useMemo(
+    () => ({
+      breakfast: activeStageSummaries.stayover.guests + activeStageSummaries.departure.guests,
+      lunch: activeStageSummaries.stayover.guests,
+      dinner: activeStageSummaries.stayover.guests + activeStageSummaries.arrival.guests,
+    }),
+    [activeStageSummaries],
+  );
+  const effectiveMealSeats = {
+    breakfast: mealSeatSummary?.breakfast_seats ?? automaticMealSeats.breakfast,
+    lunch: mealSeatSummary?.lunch_seats ?? automaticMealSeats.lunch,
+    dinner: mealSeatSummary?.dinner_seats ?? automaticMealSeats.dinner,
+  };
+
+  useEffect(() => {
+    setBreakfastSeats(
+      mealSeatSummary?.breakfast_seats === null || mealSeatSummary?.breakfast_seats === undefined
+        ? ""
+        : String(mealSeatSummary.breakfast_seats),
+    );
+    setLunchSeats(
+      mealSeatSummary?.lunch_seats === null || mealSeatSummary?.lunch_seats === undefined
+        ? ""
+        : String(mealSeatSummary.lunch_seats),
+    );
+    setDinnerSeats(
+      mealSeatSummary?.dinner_seats === null || mealSeatSummary?.dinner_seats === undefined
+        ? ""
+        : String(mealSeatSummary.dinner_seats),
+    );
+  }, [mealSeatSummary]);
 
   if (membershipLoading) return <div className="text-muted-foreground">Loading…</div>;
   if (!membership?.company) return <Navigate to="/onboarding" />;
@@ -161,6 +266,9 @@ function InHousePage() {
     setDietaryInformation("");
     setHousekeepingRequests("");
     setGeneralGuestInfo("");
+    setAdults(1);
+    setChildren(0);
+    setPets(0);
   };
 
   const createRow = async (e: FormEvent) => {
@@ -173,6 +281,11 @@ function InHousePage() {
 
     if (!guestName.trim()) {
       toast.error("Guest name is required");
+      return;
+    }
+
+    if ([adults, children, pets].some((count) => count < 0)) {
+      toast.error("Guest counts cannot be negative");
       return;
     }
 
@@ -192,6 +305,9 @@ function InHousePage() {
         dietary_information: dietaryInformation.trim() || null,
         housekeeping_requests: housekeepingRequests.trim() || null,
         general_guest_info: generalGuestInfo.trim() || null,
+        adults,
+        children,
+        pets,
         status: guestStage === "checked_out" ? "checked_out" : "active",
         created_by: user.id,
       });
@@ -234,6 +350,11 @@ function InHousePage() {
       return;
     }
 
+    if ([editingRow.adults, editingRow.children, editingRow.pets].some((count) => count < 0)) {
+      toast.error("Guest counts cannot be negative");
+      return;
+    }
+
     const { error } = await supabase
       .from("in_house_daily")
       .update({
@@ -248,6 +369,9 @@ function InHousePage() {
         dietary_information: editingRow.dietary_information?.trim() || null,
         housekeeping_requests: editingRow.housekeeping_requests?.trim() || null,
         general_guest_info: editingRow.general_guest_info?.trim() || null,
+        adults: editingRow.adults,
+        children: editingRow.children,
+        pets: editingRow.pets,
         status: editingRow.guest_stage === "checked_out" ? "checked_out" : "active",
       })
       .eq("id", editingRow.id);
@@ -277,6 +401,75 @@ function InHousePage() {
     toast.success("Row deleted");
   };
 
+  const saveMealSeats = async () => {
+    if (!user || !companyId || !canManageMealSeats) return;
+
+    const breakfast = parseOptionalCount(breakfastSeats);
+    const lunch = parseOptionalCount(lunchSeats);
+    const dinner = parseOptionalCount(dinnerSeats);
+
+    if (breakfast === undefined || lunch === undefined || dinner === undefined) {
+      toast.error("Meal seats must be whole numbers of zero or more");
+      return;
+    }
+
+    setMealSeatsBusy(true);
+
+    try {
+      const { error } = await supabase.from("in_house_daily_summary").upsert(
+        {
+          company_id: companyId,
+          report_date: reportDate,
+          breakfast_seats: breakfast,
+          lunch_seats: lunch,
+          dinner_seats: dinner,
+          updated_by: user.id,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "company_id,report_date" },
+      );
+
+      if (error) throw error;
+
+      await qc.invalidateQueries({
+        queryKey: ["in-house-meal-seats", companyId, reportDate],
+      });
+      toast.success("Meal seats saved");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not save meal seats");
+    } finally {
+      setMealSeatsBusy(false);
+    }
+  };
+
+  const resetMealSeats = async () => {
+    if (!companyId || !canManageMealSeats) return;
+
+    setMealSeatsBusy(true);
+
+    try {
+      const { error } = await supabase
+        .from("in_house_daily_summary")
+        .delete()
+        .eq("company_id", companyId)
+        .eq("report_date", reportDate);
+
+      if (error) throw error;
+
+      setBreakfastSeats("");
+      setLunchSeats("");
+      setDinnerSeats("");
+      await qc.invalidateQueries({
+        queryKey: ["in-house-meal-seats", companyId, reportDate],
+      });
+      toast.success("Meal seats reset to automatic calculation");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not reset meal seats");
+    } finally {
+      setMealSeatsBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="print:hidden">
@@ -284,8 +477,8 @@ function InHousePage() {
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">In-House Daily</h1>
             <p className="text-sm text-muted-foreground">
-              Track arrivals, stayovers, departures, guest notes, dietary
-              details and housekeeping requests.
+              Track arrivals, stayovers, departures, guest notes, dietary details and housekeeping
+              requests.
             </p>
           </div>
 
@@ -306,7 +499,9 @@ function InHousePage() {
             <tr>
               <th className="border p-1 text-left">Room</th>
               <th className="border p-1 text-left">Guest</th>
-              <th className="border p-1 text-left">Stage</th>
+              <th className="border p-1 text-left">Adults</th>
+              <th className="border p-1 text-left">Children</th>
+              <th className="border p-1 text-left">Pets</th>
               <th className="border p-1 text-left">New</th>
               <th className="border p-1 text-left">Arrival</th>
               <th className="border p-1 text-left">Departure</th>
@@ -319,31 +514,61 @@ function InHousePage() {
           </thead>
 
           <tbody>
-            {activeRows.map((row) => (
-              <tr key={row.id}>
-                <td className="border p-1 align-top">{row.rooms?.name ?? "—"}</td>
-                <td className="border p-1 align-top">{row.guest_name}</td>
-                <td className="border p-1 align-top">{formatStage(row.guest_stage)}</td>
-                <td className="border p-1 align-top">{row.new_guest}</td>
-                <td className="border p-1 align-top">{row.arrival_date ?? "—"}</td>
-                <td className="border p-1 align-top">{row.departure_date ?? "—"}</td>
-                <td className="border p-1 align-top">{row.stay_duration ?? "—"}</td>
-                <td className="border p-1 align-top">{row.activities_planned ?? "—"}</td>
-                <td className="border p-1 align-top">{row.dietary_information ?? "—"}</td>
-                <td className="border p-1 align-top">{row.housekeeping_requests ?? "—"}</td>
-                <td className="border p-1 align-top">{row.general_guest_info ?? "—"}</td>
-              </tr>
-            ))}
+            {(["arrival", "stayover", "departure"] as const).map((stage) => {
+              const summary = activeStageSummaries[stage];
+
+              return (
+                <Fragment key={stage}>
+                  <tr>
+                    <th className="border bg-muted p-2 text-left text-xs" colSpan={13}>
+                      {stageLabel(stage)} — {formatStageSummary(summary)}
+                    </th>
+                  </tr>
+                  {summary.rows.length === 0 ? (
+                    <tr>
+                      <td className="border p-2 text-muted-foreground" colSpan={13}>
+                        No {stageLabel(stage).toLowerCase()}.
+                      </td>
+                    </tr>
+                  ) : (
+                    summary.rows.map((row) => (
+                      <tr key={row.id}>
+                        <td className="border p-1 align-top">{row.rooms?.name ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.guest_name}</td>
+                        <td className="border p-1 align-top">{row.adults}</td>
+                        <td className="border p-1 align-top">{row.children}</td>
+                        <td className="border p-1 align-top">{row.pets}</td>
+                        <td className="border p-1 align-top">{row.new_guest}</td>
+                        <td className="border p-1 align-top">{row.arrival_date ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.departure_date ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.stay_duration ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.activities_planned ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.dietary_information ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.housekeeping_requests ?? "—"}</td>
+                        <td className="border p-1 align-top">{row.general_guest_info ?? "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
+
+        <div className="mt-5 break-inside-avoid">
+          <h2 className="mb-2 text-lg font-semibold">Meal Seats Required</h2>
+          <div className="grid grid-cols-3 gap-3">
+            <PrintMealSeat label="Breakfast seats" value={effectiveMealSeats.breakfast} />
+            <PrintMealSeat label="Lunch seats" value={effectiveMealSeats.lunch} />
+            <PrintMealSeat label="Dinner seats" value={effectiveMealSeats.dinner} />
+          </div>
+        </div>
       </div>
 
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>Add in-house guest</CardTitle>
-          <CardDescription>
-            Add one row per occupied room or active guest stay.
-          </CardDescription>
+          <CardDescription>Add one row per occupied room or active guest stay.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -428,6 +653,12 @@ function InHousePage() {
                   placeholder="2 nights"
                 />
               </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <CountInput label="Adults" value={adults} onChange={setAdults} />
+              <CountInput label="Children" value={children} onChange={setChildren} />
+              <CountInput label="Pets" value={pets} onChange={setPets} />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -533,6 +764,7 @@ function InHousePage() {
                 <thead>
                   <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                     <th className="py-3 pr-4">Room / Guest</th>
+                    <th className="px-4 py-3">Occupancy</th>
                     <th className="px-4 py-3">Stage</th>
                     <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Dates</th>
@@ -545,87 +777,164 @@ function InHousePage() {
                 </thead>
 
                 <tbody>
-                  {filteredRows.map((row) => (
-                    <tr key={row.id} className="border-b last:border-0">
-                      <td className="py-4 pr-4 align-top">
-                        <p className="font-medium">{row.rooms?.name ?? "No room"}</p>
-                        <p className="text-muted-foreground">{row.guest_name}</p>
-                        {row.general_guest_info && (
-                          <p className="mt-1 max-w-[240px] truncate text-xs text-muted-foreground">
-                            {row.general_guest_info}
-                          </p>
-                        )}
-                      </td>
+                  {groupedRows.map(([stage, label]) => {
+                    const summary = stageSummaries.get(stage)!;
+                    if (summary.rows.length === 0) return null;
 
-                      <td className="px-4 py-4 align-top">
-                        <StageBadge stage={row.guest_stage} />
-                      </td>
+                    return (
+                      <Fragment key={stage}>
+                        <tr className="border-y bg-muted/50">
+                          <th className="px-4 py-3 text-left" colSpan={10}>
+                            {label} — {formatStageSummary(summary)}
+                          </th>
+                        </tr>
+                        {summary.rows.map((row) => (
+                          <tr key={row.id} className="border-b last:border-0">
+                            <td className="py-4 pr-4 align-top">
+                              <p className="font-medium">{row.rooms?.name ?? "No room"}</p>
+                              <p className="text-muted-foreground">{row.guest_name}</p>
+                              {row.general_guest_info && (
+                                <p className="mt-1 max-w-[240px] truncate text-xs text-muted-foreground">
+                                  {row.general_guest_info}
+                                </p>
+                              )}
+                            </td>
 
-                      <td className="px-4 py-4 align-top">
-                        <GuestBadge type={row.new_guest} />
-                      </td>
+                            <td className="px-4 py-4 align-top text-muted-foreground">
+                              <p>{row.adults} adults</p>
+                              <p>{row.children} children</p>
+                              <p>{row.pets} pets</p>
+                            </td>
 
-                      <td className="px-4 py-4 align-top text-muted-foreground">
-                        <p>{row.arrival_date ?? "No arrival"}</p>
-                        <p>→ {row.departure_date ?? "No departure"}</p>
-                        {row.stay_duration && <p className="mt-1 text-xs">{row.stay_duration}</p>}
-                      </td>
+                            <td className="px-4 py-4 align-top">
+                              <StageBadge stage={row.guest_stage} />
+                            </td>
 
-                      <td className="max-w-[180px] px-4 py-4 align-top">
-                        {row.activities_planned || "—"}
-                      </td>
+                            <td className="px-4 py-4 align-top">
+                              <GuestBadge type={row.new_guest} />
+                            </td>
 
-                      <td className="max-w-[180px] px-4 py-4 align-top">
-                        {row.dietary_information || "—"}
-                      </td>
+                            <td className="px-4 py-4 align-top text-muted-foreground">
+                              <p>{row.arrival_date ?? "No arrival"}</p>
+                              <p>→ {row.departure_date ?? "No departure"}</p>
+                              {row.stay_duration && (
+                                <p className="mt-1 text-xs">{row.stay_duration}</p>
+                              )}
+                            </td>
 
-                      <td className="max-w-[180px] px-4 py-4 align-top">
-                        {row.housekeeping_requests || "—"}
-                      </td>
+                            <td className="max-w-[180px] px-4 py-4 align-top">
+                              {row.activities_planned || "—"}
+                            </td>
 
-                      <td className="px-4 py-4 align-top">
-                        <StatusBadge status={row.status} />
-                      </td>
+                            <td className="max-w-[180px] px-4 py-4 align-top">
+                              {row.dietary_information || "—"}
+                            </td>
 
-                      <td className="py-4 pl-4 align-top">
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setEditingRow(row)}
-                          >
-                            Edit
-                          </Button>
+                            <td className="max-w-[180px] px-4 py-4 align-top">
+                              {row.housekeeping_requests || "—"}
+                            </td>
 
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              updateStatus(
-                                row.id,
-                                row.status === "active" ? "checked_out" : "active",
-                              )
-                            }
-                          >
-                            {row.status === "active" ? "Check out" : "Restore"}
-                          </Button>
+                            <td className="px-4 py-4 align-top">
+                              <StatusBadge status={row.status} />
+                            </td>
 
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => removeRow(row.id)}
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            <td className="py-4 pl-4 align-top">
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setEditingRow(row)}
+                                >
+                                  Edit
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    updateStatus(
+                                      row.id,
+                                      row.status === "active" ? "checked_out" : "active",
+                                    )
+                                  }
+                                >
+                                  {row.status === "active" ? "Check out" : "Restore"}
+                                </Button>
+
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => removeRow(row.id)}
+                                >
+                                  Delete
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="print:hidden">
+        <CardHeader>
+          <CardTitle>Meal Seats Required</CardTitle>
+          <CardDescription>
+            Automatic totals include stayovers for every meal, arrivals for dinner, and departures
+            for breakfast. Pets are excluded.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {canManageMealSeats ? (
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <MealSeatInput
+                  label="Breakfast seats"
+                  value={breakfastSeats}
+                  automaticValue={automaticMealSeats.breakfast}
+                  onChange={setBreakfastSeats}
+                />
+                <MealSeatInput
+                  label="Lunch seats"
+                  value={lunchSeats}
+                  automaticValue={automaticMealSeats.lunch}
+                  onChange={setLunchSeats}
+                />
+                <MealSeatInput
+                  label="Dinner seats"
+                  value={dinnerSeats}
+                  automaticValue={automaticMealSeats.dinner}
+                  onChange={setDinnerSeats}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={saveMealSeats} disabled={mealSeatsBusy}>
+                  {mealSeatsBusy ? "Saving..." : "Save meal seats"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={resetMealSeats}
+                  disabled={mealSeatsBusy || !mealSeatSummary}
+                >
+                  Reset to automatic calculation
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <MealSeatDisplay label="Breakfast seats" value={effectiveMealSeats.breakfast} />
+              <MealSeatDisplay label="Lunch seats" value={effectiveMealSeats.lunch} />
+              <MealSeatDisplay label="Dinner seats" value={effectiveMealSeats.dinner} />
             </div>
           )}
         </CardContent>
@@ -665,9 +974,7 @@ function InHousePage() {
                   <Label>Guest name</Label>
                   <Input
                     value={editingRow.guest_name}
-                    onChange={(e) =>
-                      setEditingRow({ ...editingRow, guest_name: e.target.value })
-                    }
+                    onChange={(e) => setEditingRow({ ...editingRow, guest_name: e.target.value })}
                   />
                 </div>
 
@@ -704,16 +1011,64 @@ function InHousePage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
-                <EditInput label="Arrival date" type="date" value={editingRow.arrival_date ?? ""} onChange={(v) => setEditingRow({ ...editingRow, arrival_date: v })} />
-                <EditInput label="Departure date" type="date" value={editingRow.departure_date ?? ""} onChange={(v) => setEditingRow({ ...editingRow, departure_date: v })} />
-                <EditInput label="Duration" value={editingRow.stay_duration ?? ""} onChange={(v) => setEditingRow({ ...editingRow, stay_duration: v })} />
+                <EditInput
+                  label="Arrival date"
+                  type="date"
+                  value={editingRow.arrival_date ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, arrival_date: v })}
+                />
+                <EditInput
+                  label="Departure date"
+                  type="date"
+                  value={editingRow.departure_date ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, departure_date: v })}
+                />
+                <EditInput
+                  label="Duration"
+                  value={editingRow.stay_duration ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, stay_duration: v })}
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <CountInput
+                  label="Adults"
+                  value={editingRow.adults}
+                  onChange={(value) => setEditingRow({ ...editingRow, adults: value })}
+                />
+                <CountInput
+                  label="Children"
+                  value={editingRow.children}
+                  onChange={(value) => setEditingRow({ ...editingRow, children: value })}
+                />
+                <CountInput
+                  label="Pets"
+                  value={editingRow.pets}
+                  onChange={(value) => setEditingRow({ ...editingRow, pets: value })}
+                />
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <EditArea label="Activities planned" value={editingRow.activities_planned ?? ""} onChange={(v) => setEditingRow({ ...editingRow, activities_planned: v })} />
-                <EditArea label="Dietary information" value={editingRow.dietary_information ?? ""} onChange={(v) => setEditingRow({ ...editingRow, dietary_information: v })} />
-                <EditArea label="Housekeeping requests" value={editingRow.housekeeping_requests ?? ""} onChange={(v) => setEditingRow({ ...editingRow, housekeeping_requests: v })} />
-                <EditArea label="General guest information" value={editingRow.general_guest_info ?? ""} onChange={(v) => setEditingRow({ ...editingRow, general_guest_info: v })} />
+                <EditArea
+                  label="Activities planned"
+                  value={editingRow.activities_planned ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, activities_planned: v })}
+                />
+                <EditArea
+                  label="Dietary information"
+                  value={editingRow.dietary_information ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, dietary_information: v })}
+                />
+                <EditArea
+                  label="Housekeeping requests"
+                  value={editingRow.housekeeping_requests ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, housekeeping_requests: v })}
+                />
+                <EditArea
+                  label="General guest information"
+                  value={editingRow.general_guest_info ?? ""}
+                  onChange={(v) => setEditingRow({ ...editingRow, general_guest_info: v })}
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -726,6 +1081,76 @@ function InHousePage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function CountInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Input
+        type="number"
+        min={0}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+      />
+    </div>
+  );
+}
+
+function MealSeatInput({
+  label,
+  value,
+  automaticValue,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  automaticValue: number;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Input
+        type="number"
+        min={0}
+        step={1}
+        value={value}
+        placeholder={String(automaticValue)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <p className="text-xs text-muted-foreground">
+        {value === "" ? `Automatic: ${automaticValue}` : "Manual override"}
+      </p>
+    </div>
+  );
+}
+
+function MealSeatDisplay({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-lg border p-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold">{value}</p>
+    </div>
+  );
+}
+
+function PrintMealSeat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="border p-3">
+      <p className="text-xs">{label}</p>
+      <p className="text-xl font-bold">{value}</p>
     </div>
   );
 }
@@ -794,6 +1219,50 @@ function formatStage(stage: GuestStage) {
   return stage.charAt(0).toUpperCase() + stage.slice(1);
 }
 
+function stageLabel(stage: "arrival" | "stayover" | "departure") {
+  if (stage === "arrival") return "Arrivals";
+  if (stage === "stayover") return "Stayovers";
+  return "Departures";
+}
+
+function summarizeRows(rows: InHouseRow[]): StageSummary {
+  const totals = rows.reduce(
+    (summary, row) => ({
+      adults: summary.adults + row.adults,
+      children: summary.children + row.children,
+      pets: summary.pets + row.pets,
+    }),
+    { adults: 0, children: 0, pets: 0 },
+  );
+
+  return {
+    rows,
+    rooms: rows.length,
+    ...totals,
+    guests: totals.adults + totals.children,
+  };
+}
+
+function formatStageSummary(summary: StageSummary) {
+  return `${summary.rooms} rooms / ${summary.adults} adults / ${summary.children} children / ${summary.pets} pets / ${summary.guests} guests`;
+}
+
+function parseOptionalCount(value: string) {
+  if (value.trim() === "") return null;
+
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0) return undefined;
+  return count;
+}
+
+function getLocalDate() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function StageBadge({ stage }: { stage: GuestStage }) {
   const className =
     stage === "arrival"
@@ -830,9 +1299,7 @@ function GuestBadge({ type }: { type: GuestType }) {
 
 function StatusBadge({ status }: { status: GuestStatus }) {
   const className =
-    status === "active"
-      ? "bg-emerald-100 text-emerald-800"
-      : "bg-slate-100 text-slate-700";
+    status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700";
 
   return (
     <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
