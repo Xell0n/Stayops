@@ -2,6 +2,7 @@ import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import { useMembership, type AppRole } from "@/hooks/use-membership";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,7 @@ const roleLabels: Record<AppRole, string> = {
 };
 
 function PlatformCompaniesPage() {
+  const { user } = useAuth();
   const { data: membership, isLoading: membershipLoading } = useMembership();
   const qc = useQueryClient();
 
@@ -161,6 +163,11 @@ function PlatformCompaniesPage() {
   const createCompany = async (e: FormEvent) => {
     e.preventDefault();
 
+    if (!user) {
+      toast.error("Missing authenticated user");
+      return;
+    }
+
     if (name.trim().length < 2) {
       toast.error("Company name is too short");
       return;
@@ -179,6 +186,7 @@ function PlatformCompaniesPage() {
       const { error } = await supabase.from("companies").insert({
         name: name.trim(),
         slug: cleanSlug,
+        created_by: user.id,
       });
 
       if (error) throw error;

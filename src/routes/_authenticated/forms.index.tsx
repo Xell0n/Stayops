@@ -146,7 +146,9 @@ function FormsPage() {
       action:
         status === "archived"
           ? "form_archived"
-          : "form_restored",
+          : status === "published"
+            ? "form_published"
+            : "form_restored",
       targetType: "form",
       targetId: form.id,
       targetName: form.title,
@@ -167,7 +169,9 @@ function FormsPage() {
     toast.success(
       status === "archived"
         ? "Form archived"
-        : "Form restored",
+        : status === "published"
+          ? "Form published"
+          : "Form restored",
     );
   };
 
@@ -392,6 +396,18 @@ function FormsPage() {
                           >
                             Complete
                           </Link>
+                        </Button>
+                      )}
+
+                      {canManageForms && form.status === "draft" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            updateFormStatus(form, "published")
+                          }
+                        >
+                          Publish
                         </Button>
                       )}
 
