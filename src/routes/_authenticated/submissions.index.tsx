@@ -23,6 +23,11 @@ interface SubmissionRow {
   rooms?: {
     name: string;
   } | null;
+  form_submission_exports?: Array<{
+    status: string;
+    file_name: string | null;
+    web_url: string | null;
+  }>;
 }
 
 function SubmissionsPage() {
@@ -38,7 +43,7 @@ function SubmissionsPage() {
     queryKey: ["submissions", companyId],
     enabled: !!companyId,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("form_submissions")
         .select(
           `
@@ -50,6 +55,11 @@ function SubmissionsPage() {
           ),
           rooms (
             name
+          ),
+          form_submission_exports (
+            status,
+            file_name,
+            web_url
           )
         `,
         )
@@ -57,7 +67,7 @@ function SubmissionsPage() {
         .order("submitted_at", { ascending: false });
 
       if (error) throw error;
-      return data;
+      return data as SubmissionRow[];
     },
   });
 
@@ -172,6 +182,7 @@ function SubmissionsPage() {
                 <th className="px-4 py-3">Checklist</th>
                 <th className="px-4 py-3">Room</th>
                 <th className="px-4 py-3">Staff member</th>
+                <th className="px-4 py-3">SharePoint</th>
                 <th className="px-4 py-3">Submitted</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -188,6 +199,26 @@ function SubmissionsPage() {
                   <td className="px-4 py-4">{submission.rooms?.name ?? "No room selected"}</td>
 
                   <td className="px-4 py-4">{submission.staff_member_name ?? "Unknown"}</td>
+
+                  <td className="px-4 py-4">
+                    {submission.form_submission_exports?.[0]?.status === "uploaded" &&
+                    submission.form_submission_exports[0].web_url ? (
+                      <a
+                        href={submission.form_submission_exports[0].web_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        Open in SharePoint
+                      </a>
+                    ) : submission.form_submission_exports?.[0]?.status === "uploaded" ? (
+                      <span className="text-sm text-muted-foreground">Uploaded</span>
+                    ) : submission.form_submission_exports?.[0]?.status === "failed" ? (
+                      <span className="text-sm text-amber-700">Upload failed</span>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">Not used</span>
+                    )}
+                  </td>
 
                   <td className="px-4 py-4 text-muted-foreground">
                     {new Date(submission.submitted_at).toLocaleString()}

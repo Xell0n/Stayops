@@ -105,3 +105,9 @@ enabled = true
 verify_jwt = true
 import_map = "./functions/sharepoint-location/deno.json"
 entrypoint = "./functions/sharepoint-location/index.ts"
+
+[functions.submit-form]
+enabled = true
+verify_jwt = true
+import_map = "./functions/submit-form/deno.json"
+entrypoint = "./functions/submit-form/index.ts"

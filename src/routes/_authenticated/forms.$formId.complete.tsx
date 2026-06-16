@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useMembership } from "@/hooks/use-membership";
-import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -103,60 +102,25 @@ function CompleteFormPage() {
     setBusy(true);
 
     try {
-      const { data: currentForm, error: formStatusError } = await supabase
-        .from("forms")
-        .select("status")
-        .eq("id", formId)
-        .eq("company_id", companyId)
-        .single();
-
-      if (formStatusError) throw formStatusError;
-
-      if (currentForm.status !== "published") {
-        toast.error("This form is not available for completion.");
-        navigate({ to: "/forms" });
-        return;
-      }
-
-      const { data: submission, error: submissionError } = await supabase
-        .from("form_submissions")
-        .insert({
-          company_id: companyId,
-          form_id: formId,
-          room_id: form?.include_room ? roomId || null : null,
-          submitted_by: user.id,
-          staff_member_name: staffMemberName.trim() || null,
-        })
-        .select()
-        .single();
-
-      if (submissionError) throw submissionError;
-
-      const responseRows = fields.map((field) => ({
-        submission_id: submission.id,
-        field_id: field.id,
-        value: responses[field.id] || "",
-      }));
-
-      const { error: responseError } = await supabase.from("form_responses").insert(responseRows);
-
-      if (responseError) throw responseError;
-
-      await logMutationEvent({
-        companyId,
-        action: "form_submission_created",
-        resourceType: "form_submission",
-        resourceId: submission.id,
-        resourceLabel: form?.title ?? "Completed form",
-        metadata: {
+      const { data, error } = await supabase.functions.invoke("submit-form", {
+        body: {
           formId,
+          companyId,
           roomId: form?.include_room ? roomId || null : null,
-          responseCount: responseRows.length,
           staffMemberName: staffMemberName.trim() || null,
+          responses,
         },
       });
 
-      toast.success("Form completed");
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      if (data?.sharePointUploadStatus === "failed") {
+        toast.warning("Form completed, but the SharePoint upload failed. Admins can review it.");
+      } else {
+        toast.success("Form completed");
+      }
+
       navigate({ to: "/submissions" });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Something went wrong";

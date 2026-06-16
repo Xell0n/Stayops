@@ -36,7 +36,7 @@ function SubmissionDetailPage() {
   } = useQuery({
     queryKey: ["submission", submissionId],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("form_submissions")
         .select(
           `
@@ -51,6 +51,12 @@ function SubmissionDetailPage() {
           ),
           rooms (
             name
+          ),
+          form_submission_exports (
+            status,
+            file_name,
+            web_url,
+            error_message
           )
         `,
         )
@@ -141,6 +147,9 @@ function SubmissionDetailPage() {
     return <p className="text-sm text-muted-foreground">Submission not found.</p>;
   }
 
+  const sharePointExport = submission.form_submission_exports?.[0] ?? null;
+  const isSharePointOnly = responses.length === 0 && sharePointExport?.status === "uploaded";
+
   return (
     <div className="space-y-6">
       {/* Screen view */}
@@ -182,6 +191,28 @@ function SubmissionDetailPage() {
               <span className="font-medium">Submitted at:</span>{" "}
               {new Date(submission.submitted_at).toLocaleString()}
             </p>
+
+            {sharePointExport && (
+              <p>
+                <span className="font-medium">SharePoint:</span>{" "}
+                {sharePointExport.status === "uploaded" && sharePointExport.web_url ? (
+                  <a
+                    href={sharePointExport.web_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline-offset-4 hover:underline"
+                  >
+                    Open {sharePointExport.file_name ?? "PDF"} in SharePoint
+                  </a>
+                ) : sharePointExport.status === "failed" ? (
+                  <span className="text-amber-700">
+                    Upload failed{sharePointExport.error_message ? `: ${sharePointExport.error_message}` : ""}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">{sharePointExport.status}</span>
+                )}
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -192,7 +223,12 @@ function SubmissionDetailPage() {
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {responses.length === 0 ? (
+            {isSharePointOnly ? (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                This form was stored in SharePoint only. StayOps saved submission metadata and the
+                SharePoint PDF link, but did not store answer content.
+              </div>
+            ) : responses.length === 0 ? (
               <p className="text-sm text-muted-foreground">No responses found.</p>
             ) : (
               responses.map((response) => (
@@ -242,6 +278,17 @@ function SubmissionDetailPage() {
               <td className="border p-2 font-semibold">Submitted at</td>
               <td className="border p-2">{new Date(submission.submitted_at).toLocaleString()}</td>
             </tr>
+
+            {sharePointExport && (
+              <tr>
+                <td className="border p-2 font-semibold">SharePoint</td>
+                <td className="border p-2">
+                  {sharePointExport.status === "uploaded"
+                    ? sharePointExport.web_url ?? sharePointExport.file_name ?? "Uploaded"
+                    : `Upload ${sharePointExport.status}`}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
 
@@ -256,7 +303,13 @@ function SubmissionDetailPage() {
           </thead>
 
           <tbody>
-            {responses.length === 0 ? (
+            {isSharePointOnly ? (
+              <tr>
+                <td className="border p-2" colSpan={2}>
+                  Stored in SharePoint only. Answer content is not stored in StayOps.
+                </td>
+              </tr>
+            ) : responses.length === 0 ? (
               <tr>
                 <td className="border p-2" colSpan={2}>
                   No responses found.
