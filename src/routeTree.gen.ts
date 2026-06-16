@@ -38,6 +38,7 @@ import { Route as AuthenticatedPlatformCompaniesRouteImport } from './routes/_au
 import { Route as AuthenticatedHandoversArchivedRouteImport } from './routes/_authenticated/handovers_.archived'
 import { Route as AuthenticatedFormsNewRouteImport } from './routes/_authenticated/forms.new'
 import { Route as AuthenticatedCompanyLogsRouteImport } from './routes/_authenticated/company.logs'
+import { Route as AuthenticatedCompanyIntegrationsRouteImport } from './routes/_authenticated/company.integrations'
 import { Route as AuthenticatedFormsFormIdEditRouteImport } from './routes/_authenticated/forms.$formId.edit'
 import { Route as AuthenticatedFormsFormIdCompleteRouteImport } from './routes/_authenticated/forms.$formId.complete'
 
@@ -195,6 +196,12 @@ const AuthenticatedCompanyLogsRoute =
     path: '/company/logs',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedCompanyIntegrationsRoute =
+  AuthenticatedCompanyIntegrationsRouteImport.update({
+    id: '/company/integrations',
+    path: '/company/integrations',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedFormsFormIdEditRoute =
   AuthenticatedFormsFormIdEditRouteImport.update({
     id: '/$formId/edit',
@@ -228,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/company/integrations': typeof AuthenticatedCompanyIntegrationsRoute
   '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
   '/handovers/archived': typeof AuthenticatedHandoversArchivedRoute
@@ -258,6 +266,7 @@ export interface FileRoutesByTo {
   '/shift-notes': typeof AuthenticatedShiftNotesRoute
   '/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/company/integrations': typeof AuthenticatedCompanyIntegrationsRoute
   '/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/forms/new': typeof AuthenticatedFormsNewRoute
   '/handovers/archived': typeof AuthenticatedHandoversArchivedRoute
@@ -292,6 +301,7 @@ export interface FileRoutesById {
   '/_authenticated/submissions': typeof AuthenticatedSubmissionsRouteWithChildren
   '/_authenticated/team': typeof AuthenticatedTeamRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/_authenticated/company/integrations': typeof AuthenticatedCompanyIntegrationsRoute
   '/_authenticated/company/logs': typeof AuthenticatedCompanyLogsRoute
   '/_authenticated/forms/new': typeof AuthenticatedFormsNewRoute
   '/_authenticated/handovers_/archived': typeof AuthenticatedHandoversArchivedRoute
@@ -326,6 +336,7 @@ export interface FileRouteTypes {
     | '/submissions'
     | '/team'
     | '/invite/$token'
+    | '/company/integrations'
     | '/company/logs'
     | '/forms/new'
     | '/handovers/archived'
@@ -356,6 +367,7 @@ export interface FileRouteTypes {
     | '/shift-notes'
     | '/team'
     | '/invite/$token'
+    | '/company/integrations'
     | '/company/logs'
     | '/forms/new'
     | '/handovers/archived'
@@ -389,6 +401,7 @@ export interface FileRouteTypes {
     | '/_authenticated/submissions'
     | '/_authenticated/team'
     | '/invite/$token'
+    | '/_authenticated/company/integrations'
     | '/_authenticated/company/logs'
     | '/_authenticated/forms/new'
     | '/_authenticated/handovers_/archived'
@@ -619,6 +632,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedCompanyLogsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/company/integrations': {
+      id: '/_authenticated/company/integrations'
+      path: '/company/integrations'
+      fullPath: '/company/integrations'
+      preLoaderRoute: typeof AuthenticatedCompanyIntegrationsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/forms/$formId/edit': {
       id: '/_authenticated/forms/$formId/edit'
       path: '/$formId/edit'
@@ -682,6 +702,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedShiftNotesRoute: typeof AuthenticatedShiftNotesRoute
   AuthenticatedSubmissionsRoute: typeof AuthenticatedSubmissionsRouteWithChildren
   AuthenticatedTeamRoute: typeof AuthenticatedTeamRoute
+  AuthenticatedCompanyIntegrationsRoute: typeof AuthenticatedCompanyIntegrationsRoute
   AuthenticatedCompanyLogsRoute: typeof AuthenticatedCompanyLogsRoute
   AuthenticatedHandoversArchivedRoute: typeof AuthenticatedHandoversArchivedRoute
   AuthenticatedPlatformCompaniesRoute: typeof AuthenticatedPlatformCompaniesRoute
@@ -701,6 +722,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedShiftNotesRoute: AuthenticatedShiftNotesRoute,
   AuthenticatedSubmissionsRoute: AuthenticatedSubmissionsRouteWithChildren,
   AuthenticatedTeamRoute: AuthenticatedTeamRoute,
+  AuthenticatedCompanyIntegrationsRoute: AuthenticatedCompanyIntegrationsRoute,
   AuthenticatedCompanyLogsRoute: AuthenticatedCompanyLogsRoute,
   AuthenticatedHandoversArchivedRoute: AuthenticatedHandoversArchivedRoute,
   AuthenticatedPlatformCompaniesRoute: AuthenticatedPlatformCompaniesRoute,

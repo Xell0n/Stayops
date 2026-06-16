@@ -75,3 +75,15 @@ entrypoint = "./functions/send-feedback/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/send-feedback/*.html" ]
+
+[functions.microsoft-connect-start]
+enabled = true
+verify_jwt = true
+import_map = "./functions/microsoft-connect-start/deno.json"
+entrypoint = "./functions/microsoft-connect-start/index.ts"
+
+[functions.microsoft-connect-callback]
+enabled = true
+verify_jwt = false
+import_map = "./functions/microsoft-connect-callback/deno.json"
+entrypoint = "./functions/microsoft-connect-callback/index.ts"

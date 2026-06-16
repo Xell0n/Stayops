@@ -29,6 +29,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Plug,
   ScrollText,
   Shield,
   Users2,
@@ -228,6 +229,12 @@ function getNavItems({
       to: "/company/logs",
       icon: <ScrollText className="h-5 w-5" />,
       label: "Logs",
+    });
+
+    items.push({
+      to: "/company/integrations",
+      icon: <Plug className="h-5 w-5" />,
+      label: "Integrations",
     });
   }
 
