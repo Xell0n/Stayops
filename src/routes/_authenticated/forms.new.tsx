@@ -12,6 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
+type StorageMode = "stayops_db" | "sharepoint_only" | "both";
+
 export const Route = createFileRoute("/_authenticated/forms/new")({
   component: NewFormPage,
 });
@@ -35,6 +37,7 @@ function NewFormPage() {
   const [description, setDescription] = useState("");
   const [departmentId, setDepartmentId] = useState("");
   const [includeRoom, setIncludeRoom] = useState(false);
+  const [storageMode, setStorageMode] = useState<StorageMode>("stayops_db");
   const [busy, setBusy] = useState(false);
 
   const { data: departments = [] } = useQuery({
@@ -77,6 +80,11 @@ function NewFormPage() {
       return;
     }
 
+    if (storageMode !== "stayops_db") {
+      toast.error("SharePoint storage is not connected yet. Use StayOps database for now.");
+      return;
+    }
+
     setBusy(true);
 
     try {
@@ -96,6 +104,17 @@ function NewFormPage() {
 
       if (error) throw error;
 
+      const { error: storageError } = await (supabase as any)
+        .from("form_storage_settings")
+        .insert({
+          form_id: createdForm.id,
+          company_id: companyId,
+          storage_mode: storageMode,
+          sharepoint_location_id: null,
+        });
+
+      if (storageError) throw storageError;
+
       await logMutationEvent({
         companyId,
         action: "form_created",
@@ -105,6 +124,7 @@ function NewFormPage() {
         metadata: {
           departmentId: departmentId || null,
           includeRoom,
+          storageMode,
           status: "draft",
         },
       });
@@ -187,6 +207,27 @@ function NewFormPage() {
                 </span>
               </span>
             </label>
+
+            <div className="space-y-2">
+              <Label htmlFor="storageMode">Completed form storage</Label>
+              <select
+                id="storageMode"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={storageMode}
+                onChange={(e) => setStorageMode(e.target.value as StorageMode)}
+              >
+                <option value="stayops_db">StayOps database</option>
+                <option value="sharepoint_only">SharePoint only</option>
+                <option value="both">StayOps database and SharePoint</option>
+              </select>
+
+              {storageMode !== "stayops_db" && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  SharePoint location: Not Connected. Microsoft SharePoint integration is not
+                  available yet, so this storage mode cannot be saved.
+                </div>
+              )}
+            </div>
 
             <div className="flex gap-2">
               <Button type="submit" disabled={busy}>

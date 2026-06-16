@@ -10,6 +10,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
+type StorageMode = "stayops_db" | "sharepoint_only" | "both";
+
 export const Route = createFileRoute("/_authenticated/forms/$formId/edit")({
   component: EditFormPage,
 });
@@ -29,6 +31,7 @@ function EditFormPage() {
   const [label, setLabel] = useState("");
   const [fieldType, setFieldType] = useState("text");
   const [includeRoom, setIncludeRoom] = useState(false);
+  const [storageMode, setStorageMode] = useState<StorageMode>("stayops_db");
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -53,6 +56,28 @@ function EditFormPage() {
       setIncludeRoom(Boolean(form.include_room));
     }
   }, [form]);
+
+  const { data: storageSettings } = useQuery({
+    queryKey: ["form-storage-settings", formId],
+    enabled: !!formId && !!membership?.company,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("form_storage_settings")
+        .select("storage_mode, sharepoint_location_id")
+        .eq("form_id", formId)
+        .eq("company_id", membership!.company!.id)
+        .maybeSingle();
+
+      if (error) throw error;
+      return data as { storage_mode: StorageMode; sharepoint_location_id: string | null } | null;
+    },
+  });
+
+  useEffect(() => {
+    if (storageSettings?.storage_mode) {
+      setStorageMode(storageSettings.storage_mode);
+    }
+  }, [storageSettings]);
 
   const { data: fields = [] } = useQuery({
     queryKey: ["form-fields", formId],
@@ -82,6 +107,11 @@ function EditFormPage() {
   }
 
   const saveSettings = async () => {
+    if (storageMode !== "stayops_db") {
+      toast.error("SharePoint storage is not connected yet. Use StayOps database for now.");
+      return;
+    }
+
     setSettingsBusy(true);
 
     try {
@@ -95,6 +125,20 @@ function EditFormPage() {
 
       if (error) throw error;
 
+      const { error: storageError } = await (supabase as any)
+        .from("form_storage_settings")
+        .upsert(
+          {
+            form_id: formId,
+            company_id: membership.company.id,
+            storage_mode: storageMode,
+            sharepoint_location_id: null,
+          },
+          { onConflict: "form_id" },
+        );
+
+      if (storageError) throw storageError;
+
       await logMutationEvent({
         companyId: membership.company.id,
         action: "form_updated",
@@ -103,11 +147,13 @@ function EditFormPage() {
         resourceLabel: form?.title ?? "Form",
         metadata: {
           includeRoom,
-          updatedFields: ["include_room"],
+          storageMode,
+          updatedFields: ["include_room", "storage_mode"],
         },
       });
 
       await qc.invalidateQueries({ queryKey: ["form", formId] });
+      await qc.invalidateQueries({ queryKey: ["form-storage-settings", formId] });
       await qc.invalidateQueries({ queryKey: ["forms"] });
 
       toast.success("Form settings saved");
@@ -207,6 +253,27 @@ function EditFormPage() {
               </span>
             </span>
           </label>
+
+          <div className="space-y-2">
+            <Label htmlFor="storageMode">Completed form storage</Label>
+            <select
+              id="storageMode"
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              value={storageMode}
+              onChange={(e) => setStorageMode(e.target.value as StorageMode)}
+            >
+              <option value="stayops_db">StayOps database</option>
+              <option value="sharepoint_only">SharePoint only</option>
+              <option value="both">StayOps database and SharePoint</option>
+            </select>
+
+            {storageMode !== "stayops_db" && (
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                SharePoint location: Not Connected. Microsoft SharePoint integration is not
+                available yet, so this storage mode cannot be saved.
+              </div>
+            )}
+          </div>
 
           <Button type="button" onClick={saveSettings} disabled={settingsBusy}>
             {settingsBusy ? "Saving..." : "Save settings"}
