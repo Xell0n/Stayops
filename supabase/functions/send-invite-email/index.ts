@@ -220,6 +220,37 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: emailError.message }, 502);
     }
 
+    const actorName =
+      typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name : null;
+
+    await supabaseAdmin.from("company_audit_logs").insert({
+      company_id: companyId,
+      actor_user_id: user.id,
+      actor_name: actorName,
+      actor_email: user.email ?? null,
+      user_id: user.id,
+      user_name: actorName,
+      user_email: user.email ?? null,
+      action: "invite_sent",
+      target_type: "invitation",
+      target_id: invite.id,
+      target_name: email,
+      resource_type: "invitation",
+      resource_id: invite.id,
+      resource_label: email,
+      route: "/team",
+      ip_address: req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip"),
+      user_agent: req.headers.get("user-agent"),
+      details: {
+        role,
+        departmentId,
+      },
+      metadata: {
+        role,
+        departmentId,
+      },
+    });
+
     return jsonResponse({
       success: true,
       inviteId: invite.id,

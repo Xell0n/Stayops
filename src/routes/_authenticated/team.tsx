@@ -161,17 +161,6 @@ function TeamPage() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
-      await createCompanyAuditLog({
-        companyId,
-        action: "invite_sent",
-        targetType: "user",
-        targetName: cleanEmail,
-        details: {
-          role: inviteRole,
-          departmentId: inviteDepartmentId || null,
-        },
-      });
-
       setInviteEmail("");
       setInviteRole("staff");
       setInviteDepartmentId("");

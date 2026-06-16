@@ -3,15 +3,10 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useMembership } from "@/hooks/use-membership";
+import { logMutationEvent, logPrintEvent, logViewEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/handovers_/archived")({
@@ -41,13 +36,10 @@ function ArchivedHandoversPage() {
   const companyId = membership?.company?.id;
   const qc = useQueryClient();
 
-  const isAdmin =
-    Boolean(membership?.isPlatformAdmin) ||
-    Boolean(membership?.isCompanyAdmin);
+  const isAdmin = Boolean(membership?.isPlatformAdmin) || Boolean(membership?.isCompanyAdmin);
 
   const [search, setSearch] = useState("");
-  const [selectedHandover, setSelectedHandover] =
-    useState<ArchivedHandover | null>(null);
+  const [selectedHandover, setSelectedHandover] = useState<ArchivedHandover | null>(null);
 
   const { data: handovers = [], isLoading } = useQuery<ArchivedHandover[]>({
     queryKey: ["archived-handovers", companyId],
@@ -55,7 +47,8 @@ function ArchivedHandoversPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("handover_notes")
-        .select(`
+        .select(
+          `
           id,
           shift_date,
           shift_type,
@@ -69,7 +62,8 @@ function ArchivedHandoversPage() {
           notes_for_next_manager,
           created_at,
           archived_at
-        `)
+        `,
+        )
         .eq("company_id", companyId!)
         .not("archived_at", "is", null)
         .order("archived_at", { ascending: false });
@@ -112,14 +106,14 @@ function ArchivedHandoversPage() {
     return <Navigate to="/dashboard" />;
   }
 
-  const restoreHandover = async (handoverId: string) => {
+  const restoreHandover = async (handover: ArchivedHandover) => {
     const { error } = await supabase
       .from("handover_notes")
       .update({
         archived_at: null,
         archived_by: null,
       })
-      .eq("id", handoverId)
+      .eq("id", handover.id)
       .eq("company_id", companyId!);
 
     if (error) {
@@ -127,7 +121,19 @@ function ArchivedHandoversPage() {
       return;
     }
 
-    if (selectedHandover?.id === handoverId) {
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "handover_restored",
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+      metadata: {
+        shiftDate: handover.shift_date,
+        shiftType: handover.shift_type,
+      },
+    });
+
+    if (selectedHandover?.id === handover.id) {
       setSelectedHandover(null);
     }
 
@@ -137,7 +143,7 @@ function ArchivedHandoversPage() {
     toast.success("Handover restored");
   };
 
-  const deleteHandover = async (handoverId: string) => {
+  const deleteHandover = async (handover: ArchivedHandover) => {
     const confirmed = window.confirm(
       "Permanently delete this archived handover? This cannot be undone.",
     );
@@ -147,7 +153,7 @@ function ArchivedHandoversPage() {
     const { error } = await supabase
       .from("handover_notes")
       .delete()
-      .eq("id", handoverId)
+      .eq("id", handover.id)
       .eq("company_id", companyId!);
 
     if (error) {
@@ -155,7 +161,19 @@ function ArchivedHandoversPage() {
       return;
     }
 
-    if (selectedHandover?.id === handoverId) {
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "handover_deleted",
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+      metadata: {
+        shiftDate: handover.shift_date,
+        shiftType: handover.shift_type,
+      },
+    });
+
+    if (selectedHandover?.id === handover.id) {
       setSelectedHandover(null);
     }
 
@@ -164,18 +182,37 @@ function ArchivedHandoversPage() {
     toast.success("Handover permanently deleted");
   };
 
+  const viewHandover = async (handover: ArchivedHandover) => {
+    setSelectedHandover(handover);
+    await logViewEvent({
+      companyId: companyId!,
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+      metadata: { archived: true },
+    });
+  };
+
+  const printHandover = async (handover: ArchivedHandover) => {
+    await logPrintEvent({
+      companyId: companyId!,
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+      metadata: { archived: true },
+    });
+    window.print();
+  };
+
   return (
     <div className="space-y-6">
       <div className="print:hidden">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Archived Handovers
-            </h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Archived Handovers</h1>
 
             <p className="text-sm text-muted-foreground">
-              View, restore or permanently delete archived duty manager
-              handovers.
+              View, restore or permanently delete archived duty manager handovers.
             </p>
           </div>
 
@@ -196,16 +233,12 @@ function ArchivedHandoversPage() {
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>Archived handovers</CardTitle>
-          <CardDescription>
-            These are hidden from the main handovers page.
-          </CardDescription>
+          <CardDescription>These are hidden from the main handovers page.</CardDescription>
         </CardHeader>
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading archived handovers...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading archived handovers...</p>
           ) : handovers.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No archived handovers</p>
@@ -216,9 +249,7 @@ function ArchivedHandoversPage() {
           ) : filteredHandovers.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No matching archived handovers</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Try changing your search.
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">Try changing your search.</p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -241,14 +272,10 @@ function ArchivedHandoversPage() {
                         <ShiftBadge shift={handover.shift_type} />
                       </td>
 
-                      <td className="px-4 py-4">
-                        {handover.duty_manager ?? "Unknown"}
-                      </td>
+                      <td className="px-4 py-4">{handover.duty_manager ?? "Unknown"}</td>
 
                       <td className="max-w-[360px] px-4 py-4 text-muted-foreground">
-                        <p className="truncate">
-                          {handover.overall_shift_summary || "No summary"}
-                        </p>
+                        <p className="truncate">{handover.overall_shift_summary || "No summary"}</p>
                       </td>
 
                       <td className="px-4 py-4 text-muted-foreground">
@@ -262,7 +289,7 @@ function ArchivedHandoversPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => setSelectedHandover(handover)}
+                            onClick={() => viewHandover(handover)}
                           >
                             View / Print
                           </Button>
@@ -270,7 +297,7 @@ function ArchivedHandoversPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => restoreHandover(handover.id)}
+                            onClick={() => restoreHandover(handover)}
                           >
                             Restore
                           </Button>
@@ -278,7 +305,7 @@ function ArchivedHandoversPage() {
                           <Button
                             size="sm"
                             variant="destructive"
-                            onClick={() => deleteHandover(handover.id)}
+                            onClick={() => deleteHandover(handover)}
                           >
                             Delete
                           </Button>
@@ -297,6 +324,7 @@ function ArchivedHandoversPage() {
         <HandoverModal
           handover={selectedHandover}
           onClose={() => setSelectedHandover(null)}
+          onPrint={() => printHandover(selectedHandover)}
         />
       )}
     </div>
@@ -306,9 +334,11 @@ function ArchivedHandoversPage() {
 function HandoverModal({
   handover,
   onClose,
+  onPrint,
 }: {
   handover: ArchivedHandover;
   onClose: () => void;
+  onPrint: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 print:static print:block print:bg-white print:p-0">
@@ -322,7 +352,7 @@ function HandoverModal({
           </div>
 
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => window.print()}>
+            <Button variant="outline" onClick={onPrint}>
               Print
             </Button>
             <Button variant="outline" onClick={onClose}>
@@ -333,9 +363,7 @@ function HandoverModal({
 
         <div className="hidden print:block">
           <h1 className="text-2xl font-bold">Archived Duty Manager Handover</h1>
-          <p className="mb-6 text-sm">
-            Generated by StayOps on {new Date().toLocaleString()}
-          </p>
+          <p className="mb-6 text-sm">Generated by StayOps on {new Date().toLocaleString()}</p>
         </div>
 
         <div className="space-y-5">
@@ -349,30 +377,16 @@ function HandoverModal({
             </p>
             <p className="text-sm text-muted-foreground">
               Archived:{" "}
-              {handover.archived_at
-                ? new Date(handover.archived_at).toLocaleString()
-                : "Unknown"}
+              {handover.archived_at ? new Date(handover.archived_at).toLocaleString() : "Unknown"}
             </p>
           </div>
 
-          <PrintRow
-            title="Overall shift summary"
-            value={handover.overall_shift_summary}
-          />
+          <PrintRow title="Overall shift summary" value={handover.overall_shift_summary} />
           <PrintRow title="Guest issues" value={handover.guest_issues} />
-          <PrintRow
-            title="Maintenance issues"
-            value={handover.maintenance_issues}
-          />
+          <PrintRow title="Maintenance issues" value={handover.maintenance_issues} />
           <PrintRow title="Staffing issues" value={handover.staffing_issues} />
-          <PrintRow
-            title="Incidents / accidents"
-            value={handover.incidents_accidents}
-          />
-          <PrintRow
-            title="Tasks still outstanding"
-            value={handover.tasks_outstanding}
-          />
+          <PrintRow title="Incidents / accidents" value={handover.incidents_accidents} />
+          <PrintRow title="Tasks still outstanding" value={handover.tasks_outstanding} />
           <PrintRow
             title="Important notes for next duty manager"
             value={handover.notes_for_next_manager}
@@ -383,13 +397,7 @@ function HandoverModal({
   );
 }
 
-function PrintRow({
-  title,
-  value,
-}: {
-  title: string;
-  value: string | null;
-}) {
+function PrintRow({ title, value }: { title: string; value: string | null }) {
   return (
     <div className="rounded-lg border p-4 print:rounded-none">
       <p className="mb-1 font-medium">{title}</p>
@@ -409,9 +417,7 @@ function ShiftBadge({ shift }: { shift: ShiftType }) {
         : "bg-slate-100 text-slate-700";
 
   return (
-    <span
-      className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
-    >
+    <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
       {shift}
     </span>
   );

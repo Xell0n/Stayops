@@ -1,15 +1,10 @@
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { logViewEvent } from "@/lib/audit-log";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,7 +39,15 @@ interface AuditLog {
   actor_email: string | null;
   action: string;
   target_type: string | null;
+  target_id: string | null;
   target_name: string | null;
+  user_name: string | null;
+  user_email: string | null;
+  resource_type: string | null;
+  resource_id: string | null;
+  resource_label: string | null;
+  route: string | null;
+  metadata: Record<string, unknown> | null;
   details: Record<string, unknown> | null;
   created_at: string;
 }
@@ -55,12 +58,12 @@ function CompanyLogsPage() {
 
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState("all");
+  const [resourceFilter, setResourceFilter] = useState("all");
+  const [userFilter, setUserFilter] = useState("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
-  const isAdmin = hasRole(
-    membership?.roles ?? [],
-    "platform_admin",
-    "company_admin",
-  );
+  const isAdmin = hasRole(membership?.roles ?? [], "platform_admin", "company_admin");
 
   const {
     data: logs = [],
@@ -74,7 +77,7 @@ function CompanyLogsPage() {
       const { data, error } = await supabase
         .from("company_audit_logs")
         .select(
-          "id, actor_name, actor_email, action, target_type, target_name, details, created_at",
+          "id, actor_name, actor_email, user_name, user_email, action, target_type, target_id, target_name, resource_type, resource_id, resource_label, route, metadata, details, created_at",
         )
         .eq("company_id", companyId!)
         .order("created_at", { ascending: false })
@@ -90,19 +93,58 @@ function CompanyLogsPage() {
     return Array.from(new Set(logs.map((log) => log.action))).sort();
   }, [logs]);
 
+  const resourceOptions = useMemo(() => {
+    return Array.from(
+      new Set(logs.map((log) => log.resource_type ?? log.target_type).filter(Boolean)),
+    ).sort() as string[];
+  }, [logs]);
+
+  const userOptions = useMemo(() => {
+    return Array.from(
+      new Set(
+        logs
+          .map((log) => log.user_email ?? log.actor_email ?? log.user_name ?? log.actor_name)
+          .filter(Boolean),
+      ),
+    ).sort() as string[];
+  }, [logs]);
+
+  useEffect(() => {
+    if (!companyId || !isAdmin) return;
+
+    void logViewEvent({
+      companyId,
+      resourceType: "company_audit_logs",
+      resourceId: companyId,
+      resourceLabel: "Company logs",
+      route: "/company/logs",
+    });
+  }, [companyId, isAdmin]);
+
   const filteredLogs = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return logs.filter((log) => {
-      const matchesAction =
-        actionFilter === "all" || log.action === actionFilter;
+      const matchesAction = actionFilter === "all" || log.action === actionFilter;
+      const resourceType = log.resource_type ?? log.target_type ?? "";
+      const userLabel = log.user_email ?? log.actor_email ?? log.user_name ?? log.actor_name ?? "";
+      const createdAt = new Date(log.created_at).getTime();
 
+      const matchesResource = resourceFilter === "all" || resourceType === resourceFilter;
+      const matchesUser = userFilter === "all" || userLabel === userFilter;
+      const matchesFrom = !fromDate || createdAt >= new Date(`${fromDate}T00:00:00`).getTime();
+      const matchesTo = !toDate || createdAt <= new Date(`${toDate}T23:59:59`).getTime();
       const searchableText = [
         log.action,
+        log.user_name,
+        log.user_email,
         log.actor_name,
         log.actor_email,
-        log.target_type,
+        resourceType,
+        log.resource_label,
         log.target_name,
+        log.route,
+        log.metadata ? JSON.stringify(removeHiddenDetails(log.metadata)) : "",
         log.details ? JSON.stringify(removeHiddenDetails(log.details)) : "",
       ]
         .filter(Boolean)
@@ -111,9 +153,11 @@ function CompanyLogsPage() {
 
       const matchesSearch = !query || searchableText.includes(query);
 
-      return matchesAction && matchesSearch;
+      return (
+        matchesAction && matchesResource && matchesUser && matchesFrom && matchesTo && matchesSearch
+      );
     });
-  }, [logs, search, actionFilter]);
+  }, [logs, search, actionFilter, resourceFilter, userFilter, fromDate, toDate]);
 
   if (membershipLoading) {
     return <div className="text-muted-foreground">Loading…</div>;
@@ -136,33 +180,20 @@ function CompanyLogsPage() {
           </div>
 
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Company logs
-            </h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Company logs</h1>
 
             <p className="text-sm text-muted-foreground">
               Recent admin and operational activity for{" "}
-              <span className="font-medium text-foreground">
-                {membership.company.name}
-              </span>
-              .
+              <span className="font-medium text-foreground">{membership.company.name}</span>.
             </p>
           </div>
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <SummaryCard
-          title="Total logs"
-          value={logs.length}
-          description="Latest 100 records"
-        />
+        <SummaryCard title="Total logs" value={logs.length} description="Latest 100 records" />
 
-        <SummaryCard
-          title="Visible now"
-          value={filteredLogs.length}
-          description="After filters"
-        />
+        <SummaryCard title="Visible now" value={filteredLogs.length} description="After filters" />
 
         <SummaryCard
           title="Action types"
@@ -177,12 +208,11 @@ function CompanyLogsPage() {
             <CardTitle>Activity log</CardTitle>
 
             <CardDescription>
-              A clear timeline of important activity inside this company
-              workspace.
+              A clear timeline of important activity inside this company workspace.
             </CardDescription>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-[1fr_240px]">
+          <div className="grid gap-3 md:grid-cols-[1fr_200px_200px_200px_160px_160px]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 
@@ -209,6 +239,50 @@ function CompanyLogsPage() {
                 ))}
               </SelectContent>
             </Select>
+
+            <Select value={resourceFilter} onValueChange={setResourceFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Resource type" />
+              </SelectTrigger>
+
+              <SelectContent>
+                <SelectItem value="all">All resources</SelectItem>
+                {resourceOptions.map((resource) => (
+                  <SelectItem key={resource} value={resource}>
+                    {formatDetailKey(resource)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={userFilter} onValueChange={setUserFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="User" />
+              </SelectTrigger>
+
+              <SelectContent>
+                <SelectItem value="all">All users</SelectItem>
+                {userOptions.map((user) => (
+                  <SelectItem key={user} value={user}>
+                    {user}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Input
+              type="date"
+              value={fromDate}
+              onChange={(event) => setFromDate(event.target.value)}
+              aria-label="From date"
+            />
+
+            <Input
+              type="date"
+              value={toDate}
+              onChange={(event) => setToDate(event.target.value)}
+              aria-label="To date"
+            />
           </div>
         </CardHeader>
 
@@ -217,14 +291,10 @@ function CompanyLogsPage() {
             <LogsLoadingState />
           ) : isError ? (
             <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-6">
-              <p className="font-medium text-destructive">
-                Unable to load company logs
-              </p>
+              <p className="font-medium text-destructive">Unable to load company logs</p>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                {error instanceof Error
-                  ? error.message
-                  : "Please try again later."}
+                {error instanceof Error ? error.message : "Please try again later."}
               </p>
             </div>
           ) : logs.length === 0 ? (
@@ -277,12 +347,22 @@ function LogItem({ log }: { log: AuditLog }) {
   const Icon = config.icon;
 
   const actor = log.actor_name || log.actor_email || "Unknown user";
+  const user = log.user_name || log.user_email || actor;
   const actorSubtext =
-    log.actor_name && log.actor_email ? log.actor_email : "System activity";
+    log.user_name && log.user_email
+      ? log.user_email
+      : log.actor_name && log.actor_email
+        ? log.actor_email
+        : "System activity";
 
-  const visibleDetails = log.details ? removeHiddenDetails(log.details) : null;
-  const hasVisibleDetails =
-    visibleDetails && Object.keys(visibleDetails).length > 0;
+  const resourceType = log.resource_type ?? log.target_type;
+  const resourceLabel = log.resource_label ?? log.target_name;
+  const visibleDetails = log.metadata
+    ? removeHiddenDetails(log.metadata)
+    : log.details
+      ? removeHiddenDetails(log.details)
+      : null;
+  const hasVisibleDetails = visibleDetails && Object.keys(visibleDetails).length > 0;
 
   return (
     <div className="rounded-xl border bg-card p-4 shadow-sm transition-colors hover:bg-muted/30">
@@ -294,49 +374,45 @@ function LogItem({ log }: { log: AuditLog }) {
 
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="font-semibold leading-none">
-                {formatAction(log.action)}
-              </p>
+              <p className="font-semibold leading-none">{formatAction(log.action)}</p>
 
               <Badge variant={config.badgeVariant}>{config.label}</Badge>
             </div>
 
             <div className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide">
-                  Performed by
-                </p>
+                <p className="text-xs font-medium uppercase tracking-wide">Performed by</p>
 
-                <p className="mt-0.5 font-medium text-foreground">{actor}</p>
+                <p className="mt-0.5 font-medium text-foreground">{user}</p>
 
                 <p className="text-xs">{actorSubtext}</p>
               </div>
 
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide">
-                  Target
-                </p>
+                <p className="text-xs font-medium uppercase tracking-wide">Target</p>
 
                 <p className="mt-0.5 font-medium text-foreground">
-                  {log.target_name || "No specific target"}
+                  {resourceLabel || "No specific target"}
                 </p>
 
                 <p className="text-xs">
-                  {log.target_type
-                    ? formatDetailKey(log.target_type)
-                    : "General activity"}
+                  {resourceType ? formatDetailKey(resourceType) : "General activity"}
                 </p>
               </div>
             </div>
+
+            {log.route && (
+              <p className="text-xs text-muted-foreground">
+                Route: <span className="font-medium">{log.route}</span>
+              </p>
+            )}
           </div>
         </div>
 
         <div className="shrink-0 text-left lg:text-right">
           <p className="text-sm font-medium">{formatDate(log.created_at)}</p>
 
-          <p className="text-xs text-muted-foreground">
-            {formatRelativeTime(log.created_at)}
-          </p>
+          <p className="text-xs text-muted-foreground">{formatRelativeTime(log.created_at)}</p>
         </div>
       </div>
 
@@ -348,17 +424,12 @@ function LogItem({ log }: { log: AuditLog }) {
 
           <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
             {Object.entries(visibleDetails).map(([key, value]) => (
-              <div
-                key={key}
-                className="rounded-md border bg-background px-3 py-2"
-              >
+              <div key={key} className="rounded-md border bg-background px-3 py-2">
                 <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                   {formatDetailKey(key)}
                 </p>
 
-                <p className="mt-1 break-words text-sm font-medium">
-                  {formatDetailValue(value)}
-                </p>
+                <p className="mt-1 break-words text-sm font-medium">{formatDetailValue(value)}</p>
               </div>
             ))}
           </div>
@@ -372,10 +443,7 @@ function LogsLoadingState() {
   return (
     <div className="space-y-3">
       {Array.from({ length: 4 }).map((_, index) => (
-        <div
-          key={index}
-          className="h-28 animate-pulse rounded-xl border bg-muted/40"
-        />
+        <div key={index} className="h-28 animate-pulse rounded-xl border bg-muted/40" />
       ))}
     </div>
   );
@@ -398,16 +466,11 @@ function EmptyLogsState() {
 }
 
 function removeHiddenDetails(details: Record<string, unknown>) {
-  return Object.fromEntries(
-    Object.entries(details).filter(([key]) => !isHiddenDetailKey(key)),
-  );
+  return Object.fromEntries(Object.entries(details).filter(([key]) => !isHiddenDetailKey(key)));
 }
 
 function isHiddenDetailKey(key: string) {
-  const normalisedKey = key
-    .toLowerCase()
-    .replaceAll("-", "_")
-    .replaceAll(" ", "_");
+  const normalisedKey = key.toLowerCase().replaceAll("-", "_").replaceAll(" ", "_");
 
   return (
     normalisedKey === "department_id" ||
@@ -527,12 +590,7 @@ function formatAction(action: string) {
     form_deleted: "Form deleted",
   };
 
-  return (
-    map[action] ??
-    action
-      .replaceAll("_", " ")
-      .replace(/\b\w/g, (char) => char.toUpperCase())
-  );
+  return map[action] ?? action.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 function formatDetailKey(key: string) {

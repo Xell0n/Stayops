@@ -1,21 +1,12 @@
-import {
-  createFileRoute,
-  Navigate,
-  useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Navigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
@@ -104,6 +95,18 @@ function EditFormPage() {
 
       if (error) throw error;
 
+      await logMutationEvent({
+        companyId: membership.company.id,
+        action: "form_updated",
+        resourceType: "form",
+        resourceId: formId,
+        resourceLabel: form?.title ?? "Form",
+        metadata: {
+          includeRoom,
+          updatedFields: ["include_room"],
+        },
+      });
+
       await qc.invalidateQueries({ queryKey: ["form", formId] });
       await qc.invalidateQueries({ queryKey: ["forms"] });
 
@@ -127,15 +130,32 @@ function EditFormPage() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.from("form_fields").insert({
-        form_id: formId,
-        label: label.trim(),
-        field_type: fieldType,
-        required: false,
-        sort_order: fields.length,
-      });
+      const { data: createdField, error } = await supabase
+        .from("form_fields")
+        .insert({
+          form_id: formId,
+          label: label.trim(),
+          field_type: fieldType,
+          required: false,
+          sort_order: fields.length,
+        })
+        .select("id")
+        .single();
 
       if (error) throw error;
+
+      await logMutationEvent({
+        companyId: membership.company.id,
+        action: "form_field_created",
+        resourceType: "form",
+        resourceId: formId,
+        resourceLabel: form?.title ?? "Form",
+        metadata: {
+          fieldId: createdField.id,
+          fieldType,
+          fieldLabel: label.trim(),
+        },
+      });
 
       setLabel("");
 
@@ -155,9 +175,7 @@ function EditFormPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {form?.title || "Edit Form"}
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{form?.title || "Edit Form"}</h1>
 
         <p className="text-sm text-muted-foreground">
           Add checklist questions and configure form settings.
@@ -182,12 +200,10 @@ function EditFormPage() {
             />
 
             <span>
-              <span className="block text-sm font-medium">
-                Include room selection
-              </span>
+              <span className="block text-sm font-medium">Include room selection</span>
               <span className="block text-sm text-muted-foreground">
-                Show a room dropdown when staff complete this form. Use this for
-                room inspections, housekeeping checks and room-based tasks.
+                Show a room dropdown when staff complete this form. Use this for room inspections,
+                housekeeping checks and room-based tasks.
               </span>
             </span>
           </label>
@@ -201,9 +217,7 @@ function EditFormPage() {
       <Card>
         <CardHeader>
           <CardTitle>Add Field</CardTitle>
-          <CardDescription>
-            Add checklist questions staff will complete.
-          </CardDescription>
+          <CardDescription>Add checklist questions staff will complete.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -247,9 +261,7 @@ function EditFormPage() {
             <CardContent className="flex items-center justify-between p-4">
               <div>
                 <p className="font-medium">{field.label}</p>
-                <p className="text-sm text-muted-foreground">
-                  {field.field_type}
-                </p>
+                <p className="text-sm text-muted-foreground">{field.field_type}</p>
               </div>
             </CardContent>
           </Card>

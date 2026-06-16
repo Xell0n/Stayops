@@ -3,16 +3,11 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/rooms")({
@@ -87,13 +82,28 @@ function RoomsPage() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.from("rooms").insert({
-        company_id: companyId,
-        name: roomName.trim(),
-        status: "active",
-      });
+      const { data: createdRoom, error } = await supabase
+        .from("rooms")
+        .insert({
+          company_id: companyId,
+          name: roomName.trim(),
+          status: "active",
+        })
+        .select("id")
+        .single();
 
       if (error) throw error;
+
+      await logMutationEvent({
+        companyId,
+        action: "room_created",
+        resourceType: "room",
+        resourceId: createdRoom.id,
+        resourceLabel: roomName.trim(),
+        metadata: {
+          status: "active",
+        },
+      });
 
       setRoomName("");
       await qc.invalidateQueries({ queryKey: ["rooms", companyId] });
@@ -106,16 +116,25 @@ function RoomsPage() {
     }
   };
 
-  const setStatus = async (roomId: string, status: "active" | "inactive") => {
-    const { error } = await supabase
-      .from("rooms")
-      .update({ status })
-      .eq("id", roomId);
+  const setStatus = async (room: Room, status: "active" | "inactive") => {
+    const { error } = await supabase.from("rooms").update({ status }).eq("id", room.id);
 
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    await logMutationEvent({
+      companyId: companyId!,
+      action: status === "active" ? "room_restored" : "room_archived",
+      resourceType: "room",
+      resourceId: room.id,
+      resourceLabel: room.name,
+      metadata: {
+        oldStatus: room.status,
+        newStatus: status,
+      },
+    });
 
     await qc.invalidateQueries({ queryKey: ["rooms", companyId] });
     toast.success(status === "active" ? "Room enabled" : "Room disabled");
@@ -127,8 +146,7 @@ function RoomsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Rooms</h1>
           <p className="text-sm text-muted-foreground">
-            Manage room names so staff can link completed forms and daily notes
-            to the correct room.
+            Manage room names so staff can link completed forms and daily notes to the correct room.
           </p>
         </div>
 
@@ -142,9 +160,7 @@ function RoomsPage() {
           <select
             className="rounded-md border border-input bg-background px-3 py-2 text-sm"
             value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as "all" | "active" | "inactive")
-            }
+            onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "inactive")}
           >
             <option value="active">Active rooms</option>
             <option value="inactive">Disabled rooms</option>
@@ -156,9 +172,7 @@ function RoomsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Add room</CardTitle>
-          <CardDescription>
-            Example: Room 1, Cottage 2, Spa Suite, Barn Lodge.
-          </CardDescription>
+          <CardDescription>Example: Room 1, Cottage 2, Spa Suite, Barn Lodge.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -194,9 +208,7 @@ function RoomsPage() {
           ) : rooms.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No rooms yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Add your first room above.
-              </p>
+              <p className="mt-1 text-sm text-muted-foreground">Add your first room above.</p>
             </div>
           ) : filteredRooms.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
@@ -238,10 +250,7 @@ function RoomsPage() {
                             variant="outline"
                             size="sm"
                             onClick={() =>
-                              setStatus(
-                                room.id,
-                                room.status === "active" ? "inactive" : "active",
-                              )
+                              setStatus(room, room.status === "active" ? "inactive" : "active")
                             }
                           >
                             {room.status === "active" ? "Disable" : "Enable"}
@@ -262,14 +271,10 @@ function RoomsPage() {
 
 function StatusBadge({ status }: { status: "active" | "inactive" }) {
   const className =
-    status === "active"
-      ? "bg-emerald-100 text-emerald-800"
-      : "bg-slate-100 text-slate-700";
+    status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700";
 
   return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
-    >
+    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
       {status === "active" ? "Active" : "Disabled"}
     </span>
   );

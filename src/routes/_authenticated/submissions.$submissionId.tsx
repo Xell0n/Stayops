@@ -1,13 +1,9 @@
 import { createFileRoute, useParams } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { logPrintEvent, logViewEvent } from "@/lib/audit-log";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/submissions/$submissionId")({
@@ -42,8 +38,11 @@ function SubmissionDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("form_submissions")
-        .select(`
+        .select(
+          `
           id,
+          company_id,
+          form_id,
           submitted_at,
           staff_member_name,
           forms (
@@ -53,7 +52,8 @@ function SubmissionDetailPage() {
           rooms (
             name
           )
-        `)
+        `,
+        )
         .eq("id", submissionId)
         .single();
 
@@ -61,6 +61,39 @@ function SubmissionDetailPage() {
       return data;
     },
   });
+
+  useEffect(() => {
+    if (!submission?.company_id) return;
+
+    void logViewEvent({
+      companyId: submission.company_id,
+      resourceType: "form_submission",
+      resourceId: submission.id,
+      resourceLabel: submission.forms?.title ?? "Form submission",
+      metadata: {
+        formId: submission.form_id,
+        roomName: submission.rooms?.name ?? null,
+        staffMemberName: submission.staff_member_name ?? null,
+      },
+    });
+  }, [submission]);
+
+  const printSubmission = async () => {
+    if (submission?.company_id) {
+      await logPrintEvent({
+        companyId: submission.company_id,
+        resourceType: "form_submission",
+        resourceId: submission.id,
+        resourceLabel: submission.forms?.title ?? "Form submission",
+        metadata: {
+          formId: submission.form_id,
+          roomName: submission.rooms?.name ?? null,
+        },
+      });
+    }
+
+    window.print();
+  };
 
   const {
     data: responses = [],
@@ -71,7 +104,8 @@ function SubmissionDetailPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("form_responses")
-        .select(`
+        .select(
+          `
           id,
           value,
           form_fields (
@@ -79,49 +113,32 @@ function SubmissionDetailPage() {
             field_type,
             sort_order
           )
-        `)
+        `,
+        )
         .eq("submission_id", submissionId);
 
       if (error) throw error;
 
       return (data ?? []).sort(
-        (a, b) =>
-          (a.form_fields?.sort_order ?? 0) -
-          (b.form_fields?.sort_order ?? 0),
+        (a, b) => (a.form_fields?.sort_order ?? 0) - (b.form_fields?.sort_order ?? 0),
       );
     },
   });
 
   if (submissionLoading || responsesLoading) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Loading submission...
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">Loading submission...</p>;
   }
 
   if (submissionError) {
-    return (
-      <p className="text-sm text-red-500">
-        Submission error: {submissionError.message}
-      </p>
-    );
+    return <p className="text-sm text-red-500">Submission error: {submissionError.message}</p>;
   }
 
   if (responsesError) {
-    return (
-      <p className="text-sm text-red-500">
-        Responses error: {responsesError.message}
-      </p>
-    );
+    return <p className="text-sm text-red-500">Responses error: {responsesError.message}</p>;
   }
 
   if (!submission) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Submission not found.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">Submission not found.</p>;
   }
 
   return (
@@ -139,7 +156,7 @@ function SubmissionDetailPage() {
             </p>
           </div>
 
-          <Button variant="outline" onClick={() => window.print()}>
+          <Button variant="outline" onClick={printSubmission}>
             Print / Save PDF
           </Button>
         </div>
@@ -176,21 +193,14 @@ function SubmissionDetailPage() {
 
           <CardContent className="space-y-4">
             {responses.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No responses found.
-              </p>
+              <p className="text-sm text-muted-foreground">No responses found.</p>
             ) : (
               responses.map((response) => (
                 <div key={response.id} className="rounded-lg border p-4">
-                  <p className="font-medium">
-                    {response.form_fields?.label ?? "Unknown field"}
-                  </p>
+                  <p className="font-medium">{response.form_fields?.label ?? "Unknown field"}</p>
 
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {formatAnswer(
-                      response.value,
-                      response.form_fields?.field_type,
-                    )}
+                    {formatAnswer(response.value, response.form_fields?.field_type)}
                   </p>
                 </div>
               ))
@@ -207,9 +217,7 @@ function SubmissionDetailPage() {
         </div>
 
         <div className="mb-6">
-          <h2 className="text-xl font-semibold">
-            {submission.forms?.title ?? "Completed Form"}
-          </h2>
+          <h2 className="text-xl font-semibold">{submission.forms?.title ?? "Completed Form"}</h2>
 
           {submission.forms?.description && (
             <p className="mt-1 text-sm">{submission.forms.description}</p>
@@ -227,16 +235,12 @@ function SubmissionDetailPage() {
 
             <tr>
               <td className="border p-2 font-semibold">Room</td>
-              <td className="border p-2">
-                {submission.rooms?.name ?? "No room selected"}
-              </td>
+              <td className="border p-2">{submission.rooms?.name ?? "No room selected"}</td>
             </tr>
 
             <tr>
               <td className="border p-2 font-semibold">Submitted at</td>
-              <td className="border p-2">
-                {new Date(submission.submitted_at).toLocaleString()}
-              </td>
+              <td className="border p-2">{new Date(submission.submitted_at).toLocaleString()}</td>
             </tr>
           </tbody>
         </table>
@@ -266,10 +270,7 @@ function SubmissionDetailPage() {
                   </td>
 
                   <td className="border p-2 align-top">
-                    {formatAnswer(
-                      response.value,
-                      response.form_fields?.field_type,
-                    )}
+                    {formatAnswer(response.value, response.form_fields?.field_type)}
                   </td>
                 </tr>
               ))

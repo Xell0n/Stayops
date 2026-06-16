@@ -4,17 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/maintenance-reports")({
@@ -58,12 +53,7 @@ function MaintenanceReportsPage() {
   const canManageReports =
     Boolean(membership?.isPlatformAdmin) ||
     Boolean(membership?.isCompanyAdmin) ||
-    hasRole(
-      membership?.roles ?? [],
-      "platform_admin",
-      "company_admin",
-      "manager",
-    );
+    hasRole(membership?.roles ?? [], "platform_admin", "company_admin", "manager");
 
   const canDeleteReports =
     Boolean(membership?.isPlatformAdmin) ||
@@ -134,8 +124,7 @@ function MaintenanceReportsPage() {
 
     return reports.filter((report) => {
       const departmentName =
-        departments.find((department) => department.id === report.department_id)
-          ?.name ?? "";
+        departments.find((department) => department.id === report.department_id)?.name ?? "";
 
       const assignedName =
         staff.find((member) => member.id === report.assigned_to)?.full_name ??
@@ -152,11 +141,9 @@ function MaintenanceReportsPage() {
         departmentName.toLowerCase().includes(q) ||
         assignedName.toLowerCase().includes(q);
 
-      const matchesStatus =
-        statusFilter === "all" || report.status === statusFilter;
+      const matchesStatus = statusFilter === "all" || report.status === statusFilter;
 
-      const matchesPriority =
-        priorityFilter === "all" || report.priority === priorityFilter;
+      const matchesPriority = priorityFilter === "all" || report.priority === priorityFilter;
 
       return matchesSearch && matchesStatus && matchesPriority;
     });
@@ -212,6 +199,18 @@ function MaintenanceReportsPage() {
 
       if (error) throw error;
 
+      await logMutationEvent({
+        companyId,
+        action: "maintenance_report_created",
+        resourceType: "maintenance_report",
+        resourceLabel: title.trim(),
+        metadata: {
+          location: location.trim() || null,
+          priority,
+          departmentId: departmentId || membership.profile?.department_id || null,
+        },
+      });
+
       resetForm();
       await qc.invalidateQueries({
         queryKey: ["maintenance-reports", companyId],
@@ -226,10 +225,7 @@ function MaintenanceReportsPage() {
     }
   };
 
-  const updateReport = async (
-    reportId: string,
-    updates: Partial<MaintenanceReport>,
-  ) => {
+  const updateReport = async (reportId: string, updates: Partial<MaintenanceReport>) => {
     if (!canManageReports) {
       toast.error("Only managers and admins can update reports");
       return;
@@ -249,6 +245,23 @@ function MaintenanceReportsPage() {
       return;
     }
 
+    const report = reports.find((item) => item.id === reportId);
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "maintenance_report_updated",
+      resourceType: "maintenance_report",
+      resourceId: reportId,
+      resourceLabel: report?.title ?? "Maintenance report",
+      metadata: {
+        updatedFields: Object.keys(updates),
+        status: updates.status,
+        priority: updates.priority,
+        departmentId: updates.department_id,
+        assignedTo: updates.assigned_to,
+        managerNotesChanged: Object.prototype.hasOwnProperty.call(updates, "manager_notes"),
+      },
+    });
+
     await qc.invalidateQueries({
       queryKey: ["maintenance-reports", companyId],
     });
@@ -262,9 +275,7 @@ function MaintenanceReportsPage() {
       return;
     }
 
-    const confirmed = window.confirm(
-      "Permanently delete this report? This cannot be undone.",
-    );
+    const confirmed = window.confirm("Permanently delete this report? This cannot be undone.");
 
     if (!confirmed) return;
 
@@ -279,6 +290,19 @@ function MaintenanceReportsPage() {
       return;
     }
 
+    const report = reports.find((item) => item.id === reportId);
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "maintenance_report_deleted",
+      resourceType: "maintenance_report",
+      resourceId: reportId,
+      resourceLabel: report?.title ?? "Maintenance report",
+      metadata: {
+        status: report?.status,
+        priority: report?.priority,
+      },
+    });
+
     await qc.invalidateQueries({
       queryKey: ["maintenance-reports", companyId],
     });
@@ -289,9 +313,7 @@ function MaintenanceReportsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Maintenance Reports
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Maintenance Reports</h1>
 
         <p className="text-sm text-muted-foreground">
           Report maintenance issues and assign follow-up tasks to staff.
@@ -423,9 +445,7 @@ function MaintenanceReportsPage() {
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading maintenance reports...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading maintenance reports...</p>
           ) : filteredReports.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No reports found</p>
@@ -469,16 +489,11 @@ function ReportCard({
   staff: StaffMember[];
   canManageReports: boolean;
   canDeleteReports: boolean;
-  onUpdate: (
-    reportId: string,
-    updates: Partial<MaintenanceReport>,
-  ) => Promise<void>;
+  onUpdate: (reportId: string, updates: Partial<MaintenanceReport>) => Promise<void>;
   onDelete: (reportId: string) => Promise<void>;
 }) {
   const assignedUser = staff.find((member) => member.id === report.assigned_to);
-  const department = departments.find(
-    (item) => item.id === report.department_id,
-  );
+  const department = departments.find((item) => item.id === report.department_id);
 
   const [managerNotes, setManagerNotes] = useState(report.manager_notes ?? "");
 
@@ -520,11 +535,7 @@ function ReportCard({
         </div>
 
         {canDeleteReports && (
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={() => onDelete(report.id)}
-          >
+          <Button size="sm" variant="destructive" onClick={() => onDelete(report.id)}>
             Delete
           </Button>
         )}
@@ -538,9 +549,7 @@ function ReportCard({
               <select
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={report.status}
-                onChange={(e) =>
-                  onUpdate(report.id, { status: e.target.value })
-                }
+                onChange={(e) => onUpdate(report.id, { status: e.target.value })}
               >
                 <option value="open">Open</option>
                 <option value="in_progress">In progress</option>
@@ -553,9 +562,7 @@ function ReportCard({
               <select
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={report.priority}
-                onChange={(e) =>
-                  onUpdate(report.id, { priority: e.target.value })
-                }
+                onChange={(e) => onUpdate(report.id, { priority: e.target.value })}
               >
                 <option value="low">Low</option>
                 <option value="normal">Normal</option>
@@ -667,7 +674,5 @@ function PriorityBadge({ priority }: { priority: string }) {
 }
 
 function formatLabel(value: string) {
-  return value
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  return value.replaceAll("_", " ").replace(/\b\w/g, (char) => char.toUpperCase());
 }

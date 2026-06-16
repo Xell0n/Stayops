@@ -4,17 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/shift-notes")({
@@ -90,15 +85,8 @@ function ShiftNotesPage() {
   });
 
   const { data: notes = [], isLoading } = useQuery<ShiftNote[]>({
-    queryKey: [
-      "shift-notes",
-      companyId,
-      canViewAllNotes,
-      userDepartmentId,
-    ],
-    enabled:
-      !!companyId &&
-      (canViewAllNotes || Boolean(userDepartmentId)),
+    queryKey: ["shift-notes", companyId, canViewAllNotes, userDepartmentId],
+    enabled: !!companyId && (canViewAllNotes || Boolean(userDepartmentId)),
     queryFn: async () => {
       let query = supabase
         .from("shift_notes")
@@ -142,10 +130,7 @@ function ShiftNotesPage() {
         .order("created_at", { ascending: false });
 
       if (!canViewAllNotes && userDepartmentId) {
-        query = query.eq(
-          "shift_note_departments.department_id",
-          userDepartmentId,
-        );
+        query = query.eq("shift_note_departments.department_id", userDepartmentId);
       }
 
       const { data, error } = await query;
@@ -159,14 +144,11 @@ function ShiftNotesPage() {
     const q = search.trim().toLowerCase();
 
     return notes.filter((item) => {
-      const noteDepartmentIds = item.shift_note_departments.map(
-        (row) => row.department_id,
-      );
+      const noteDepartmentIds = item.shift_note_departments.map((row) => row.department_id);
 
       const canSeeNote =
         canViewAllNotes ||
-        (Boolean(userDepartmentId) &&
-          noteDepartmentIds.includes(userDepartmentId!));
+        (Boolean(userDepartmentId) && noteDepartmentIds.includes(userDepartmentId!));
 
       if (!canSeeNote) return false;
 
@@ -264,6 +246,21 @@ function ShiftNotesPage() {
 
       if (departmentError) throw departmentError;
 
+      await logMutationEvent({
+        companyId,
+        action: "shift_note_created",
+        resourceType: "shift_note",
+        resourceId: createdNote.id,
+        resourceLabel: title.trim(),
+        metadata: {
+          priority,
+          departmentCount: departmentIds.length,
+          departmentNames: departments
+            .filter((department) => departmentIds.includes(department.id))
+            .map((department) => department.name),
+        },
+      });
+
       resetForm();
       await qc.invalidateQueries({ queryKey: ["shift-notes", companyId] });
 
@@ -276,7 +273,7 @@ function ShiftNotesPage() {
     }
   };
 
-  const archiveNote = async (noteId: string) => {
+  const archiveNote = async (item: ShiftNote) => {
     if (!canManageNotes || !user) {
       toast.error("Only admins can archive notes");
       return;
@@ -291,13 +288,24 @@ function ShiftNotesPage() {
         archived_at: new Date().toISOString(),
         archived_by: user.id,
       })
-      .eq("id", noteId)
+      .eq("id", item.id)
       .eq("company_id", companyId!);
 
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "shift_note_archived",
+      resourceType: "shift_note",
+      resourceId: item.id,
+      resourceLabel: item.title,
+      metadata: {
+        priority: item.priority,
+      },
+    });
 
     await qc.invalidateQueries({ queryKey: ["shift-notes", companyId] });
     await qc.invalidateQueries({
@@ -307,28 +315,37 @@ function ShiftNotesPage() {
     toast.success("Shift note archived");
   };
 
-  const deleteNote = async (noteId: string) => {
+  const deleteNote = async (item: ShiftNote) => {
     if (!canManageNotes) {
       toast.error("Only admins can delete notes");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Permanently delete this shift note? This cannot be undone.",
-    );
+    const confirmed = window.confirm("Permanently delete this shift note? This cannot be undone.");
 
     if (!confirmed) return;
 
     const { error } = await supabase
       .from("shift_notes")
       .delete()
-      .eq("id", noteId)
+      .eq("id", item.id)
       .eq("company_id", companyId!);
 
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "shift_note_deleted",
+      resourceType: "shift_note",
+      resourceId: item.id,
+      resourceLabel: item.title,
+      metadata: {
+        priority: item.priority,
+      },
+    });
 
     await qc.invalidateQueries({ queryKey: ["shift-notes", companyId] });
 
@@ -339,9 +356,7 @@ function ShiftNotesPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Shift Notes
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Shift Notes</h1>
 
           <p className="text-sm text-muted-foreground">
             Department-specific notes for daily operations.
@@ -367,9 +382,7 @@ function ShiftNotesPage() {
         <Card>
           <CardHeader>
             <CardTitle>New shift note</CardTitle>
-            <CardDescription>
-              Create a note for one or multiple departments.
-            </CardDescription>
+            <CardDescription>Create a note for one or multiple departments.</CardDescription>
           </CardHeader>
 
           <CardContent>
@@ -439,16 +452,12 @@ function ShiftNotesPage() {
       <Card>
         <CardHeader>
           <CardTitle>Current notes</CardTitle>
-          <CardDescription>
-            Staff only see notes for their own department.
-          </CardDescription>
+          <CardDescription>Staff only see notes for their own department.</CardDescription>
         </CardHeader>
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading shift notes...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading shift notes...</p>
           ) : visibleNotes.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No shift notes</p>
@@ -459,10 +468,7 @@ function ShiftNotesPage() {
           ) : (
             <div className="space-y-3">
               {visibleNotes.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-xl border bg-card p-4 shadow-sm"
-                >
+                <div key={item.id} className="rounded-xl border bg-card p-4 shadow-sm">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -492,19 +498,11 @@ function ShiftNotesPage() {
 
                     {canManageNotes && (
                       <div className="flex shrink-0 gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => archiveNote(item.id)}
-                        >
+                        <Button size="sm" variant="outline" onClick={() => archiveNote(item)}>
                           Archive
                         </Button>
 
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => deleteNote(item.id)}
-                        >
+                        <Button size="sm" variant="destructive" onClick={() => deleteNote(item)}>
                           Delete
                         </Button>
                       </div>
@@ -529,8 +527,6 @@ function PriorityBadge({ priority }: { priority: string }) {
         : "bg-slate-100 text-slate-700";
 
   return (
-    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
-      {priority}
-    </span>
+    <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>{priority}</span>
   );
 }

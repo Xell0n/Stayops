@@ -4,13 +4,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { useMembership, hasRole } from "@/hooks/use-membership";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { logMutationEvent } from "@/lib/audit-log";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,18 +43,9 @@ function DepartmentsPage() {
   const qc = useQueryClient();
   const companyId = membership?.company?.id;
 
-  const canManage = hasRole(
-    membership?.roles ?? [],
-    "platform_admin",
-    "company_admin",
-    "manager",
-  );
+  const canManage = hasRole(membership?.roles ?? [], "platform_admin", "company_admin", "manager");
 
-  const canDelete = hasRole(
-    membership?.roles ?? [],
-    "platform_admin",
-    "company_admin",
-  );
+  const canDelete = hasRole(membership?.roles ?? [], "platform_admin", "company_admin");
 
   const { data: departments = [], isLoading } = useQuery<Department[]>({
     queryKey: ["departments", companyId],
@@ -77,14 +63,12 @@ function DepartmentsPage() {
   });
 
   const upsert = useMutation({
-    mutationFn: async (input: {
-      id?: string;
-      name: string;
-      description?: string;
-    }) => {
+    mutationFn: async (input: { id?: string; name: string; description?: string }) => {
       if (!companyId) throw new Error("No company");
 
       if (input.id) {
+        const existing = departments.find((department) => department.id === input.id);
+
         const { error } = await supabase
           .from("departments")
           .update({
@@ -94,14 +78,42 @@ function DepartmentsPage() {
           .eq("id", input.id);
 
         if (error) throw error;
-      } else {
-        const { error } = await supabase.from("departments").insert({
-          company_id: companyId,
-          name: input.name,
-          description: input.description ?? null,
+
+        await logMutationEvent({
+          companyId,
+          action: "department_updated",
+          resourceType: "department",
+          resourceId: input.id,
+          resourceLabel: input.name,
+          metadata: {
+            oldName: existing?.name ?? null,
+            newName: input.name,
+            descriptionChanged: (existing?.description ?? "") !== (input.description ?? ""),
+          },
         });
+      } else {
+        const { data: createdDepartment, error } = await supabase
+          .from("departments")
+          .insert({
+            company_id: companyId,
+            name: input.name,
+            description: input.description ?? null,
+          })
+          .select("id")
+          .single();
 
         if (error) throw error;
+
+        await logMutationEvent({
+          companyId,
+          action: "department_created",
+          resourceType: "department",
+          resourceId: createdDepartment.id,
+          resourceLabel: input.name,
+          metadata: {
+            hasDescription: Boolean(input.description),
+          },
+        });
       }
     },
     onSuccess: () => {
@@ -119,12 +131,17 @@ function DepartmentsPage() {
 
       if (!confirmed) return;
 
-      const { error } = await supabase
-        .from("departments")
-        .delete()
-        .eq("id", department.id);
+      const { error } = await supabase.from("departments").delete().eq("id", department.id);
 
       if (error) throw error;
+
+      await logMutationEvent({
+        companyId: companyId!,
+        action: "department_deleted",
+        resourceType: "department",
+        resourceId: department.id,
+        resourceLabel: department.name,
+      });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["departments", companyId] });
@@ -145,12 +162,9 @@ function DepartmentsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Departments
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Departments</h1>
           <p className="text-sm text-muted-foreground">
-            Organise staff, forms and operational areas for{" "}
-            {membership.company.name}.
+            Organise staff, forms and operational areas for {membership.company.name}.
           </p>
         </div>
 
@@ -179,11 +193,7 @@ function DepartmentsPage() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          title="Departments"
-          value={departments.length}
-          description="Operational areas"
-        />
+        <StatCard title="Departments" value={departments.length} description="Operational areas" />
 
         <StatCard
           title="Can edit"
@@ -208,9 +218,7 @@ function DepartmentsPage() {
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading departments...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading departments...</p>
           ) : departments.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No departments yet</p>
@@ -245,9 +253,7 @@ function DepartmentsPage() {
                           {department.description}
                         </p>
                       ) : (
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          No description added.
-                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">No description added.</p>
                       )}
                     </div>
                   </div>
@@ -341,9 +347,7 @@ function DepartmentDialog({
 
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {initial ? "Edit department" : "New department"}
-          </DialogTitle>
+          <DialogTitle>{initial ? "Edit department" : "New department"}</DialogTitle>
           <DialogDescription>
             Departments help organise staff, forms and operational areas.
           </DialogDescription>
@@ -395,9 +399,7 @@ function StatCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm font-medium text-muted-foreground">
-          {title}
-        </CardTitle>
+        <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
       </CardHeader>
 
       <CardContent>

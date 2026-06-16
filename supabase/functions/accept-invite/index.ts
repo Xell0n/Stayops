@@ -3,8 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -45,10 +44,7 @@ Deno.serve(async (req) => {
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
     if (!supabaseUrl || !serviceRoleKey) {
-      return jsonResponse(
-        { error: "Missing Supabase environment variables" },
-        500,
-      );
+      return jsonResponse({ error: "Missing Supabase environment variables" }, 500);
     }
 
     const authHeader = req.headers.get("Authorization");
@@ -76,8 +72,7 @@ Deno.serve(async (req) => {
     }
 
     const body = await req.json().catch(() => null);
-    const inviteToken =
-      typeof body?.inviteToken === "string" ? body.inviteToken.trim() : "";
+    const inviteToken = typeof body?.inviteToken === "string" ? body.inviteToken.trim() : "";
 
     if (!inviteToken) {
       return jsonResponse({ error: "Missing invite token" }, 400);
@@ -150,32 +145,24 @@ Deno.serve(async (req) => {
       }
 
       if (!department) {
-        return jsonResponse(
-          { error: "Invite department does not belong to this company" },
-          400,
-        );
+        return jsonResponse({ error: "Invite department does not belong to this company" }, 400);
       }
     }
 
-    const { data: existingProfile, error: existingProfileError } =
-      await supabaseAdmin
-        .from("profiles")
-        .select("id, company_id")
-        .eq("id", user.id)
-        .maybeSingle();
+    const { data: existingProfile, error: existingProfileError } = await supabaseAdmin
+      .from("profiles")
+      .select("id, company_id")
+      .eq("id", user.id)
+      .maybeSingle();
 
     if (existingProfileError) {
       return jsonResponse({ error: existingProfileError.message }, 500);
     }
 
-    if (
-      existingProfile?.company_id &&
-      existingProfile.company_id !== invite.company_id
-    ) {
+    if (existingProfile?.company_id && existingProfile.company_id !== invite.company_id) {
       return jsonResponse(
         {
-          error:
-            "This account already belongs to another company. Please contact support.",
+          error: "This account already belongs to another company. Please contact support.",
         },
         409,
       );
@@ -225,6 +212,36 @@ Deno.serve(async (req) => {
     if (inviteUpdateError) {
       return jsonResponse({ error: inviteUpdateError.message }, 500);
     }
+
+    await supabaseAdmin.from("company_audit_logs").insert({
+      company_id: invite.company_id,
+      actor_user_id: user.id,
+      actor_name: fullName,
+      actor_email: userEmail,
+      user_id: user.id,
+      user_name: fullName,
+      user_email: userEmail,
+      action: "invite_accepted",
+      target_type: "invitation",
+      target_id: invite.id,
+      target_name: userEmail,
+      resource_type: "invitation",
+      resource_id: invite.id,
+      resource_label: userEmail,
+      route: "/invite/:token",
+      ip_address: req.headers.get("x-forwarded-for") ?? req.headers.get("cf-connecting-ip"),
+      user_agent: req.headers.get("user-agent"),
+      details: {
+        role: invite.role,
+        departmentId: invite.department_id,
+        invitedEmail,
+      },
+      metadata: {
+        role: invite.role,
+        departmentId: invite.department_id,
+        invitedEmail,
+      },
+    });
 
     return jsonResponse({
       success: true,

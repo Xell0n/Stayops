@@ -3,14 +3,10 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/submissions/")({
@@ -34,11 +30,7 @@ function SubmissionsPage() {
   const companyId = membership?.company?.id;
   const qc = useQueryClient();
 
-  const canDeleteSubmissions = hasRole(
-    membership?.roles ?? [],
-    "platform_admin",
-    "company_admin",
-  );
+  const canDeleteSubmissions = hasRole(membership?.roles ?? [], "platform_admin", "company_admin");
 
   const [search, setSearch] = useState("");
 
@@ -48,7 +40,8 @@ function SubmissionsPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("form_submissions")
-        .select(`
+        .select(
+          `
           id,
           submitted_at,
           staff_member_name,
@@ -58,7 +51,8 @@ function SubmissionsPage() {
           rooms (
             name
           )
-        `)
+        `,
+        )
         .eq("company_id", companyId!)
         .order("submitted_at", { ascending: false });
 
@@ -92,9 +86,7 @@ function SubmissionsPage() {
 
     if (!confirmed) return;
 
-    const secondConfirm = window.confirm(
-      "Final warning: this action cannot be undone. Continue?",
-    );
+    const secondConfirm = window.confirm("Final warning: this action cannot be undone. Continue?");
 
     if (!secondConfirm) return;
 
@@ -118,6 +110,18 @@ function SubmissionsPage() {
       return;
     }
 
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "form_submission_deleted",
+      resourceType: "form_submission",
+      resourceId: submission.id,
+      resourceLabel: submission.forms?.title ?? "Completed checklist",
+      metadata: {
+        roomName: submission.rooms?.name ?? null,
+        submittedAt: submission.submitted_at,
+      },
+    });
+
     await qc.invalidateQueries({ queryKey: ["submissions", companyId] });
     toast.success("Completed checklist deleted");
   };
@@ -126,9 +130,7 @@ function SubmissionsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Completed Checklists
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Completed Checklists</h1>
 
           <p className="text-sm text-muted-foreground">
             View submitted forms, room checks and operational records.
@@ -150,9 +152,7 @@ function SubmissionsPage() {
         <Card>
           <CardHeader>
             <CardTitle>No submissions yet</CardTitle>
-            <CardDescription>
-              Completed forms will appear here.
-            </CardDescription>
+            <CardDescription>Completed forms will appear here.</CardDescription>
           </CardHeader>
         </Card>
       ) : filteredSubmissions.length === 0 ? (
@@ -181,21 +181,13 @@ function SubmissionsPage() {
               {filteredSubmissions.map((submission) => (
                 <tr key={submission.id} className="border-b last:border-0">
                   <td className="px-4 py-4">
-                    <p className="font-medium">
-                      {submission.forms?.title ?? "Untitled checklist"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      ID: {submission.id}
-                    </p>
+                    <p className="font-medium">{submission.forms?.title ?? "Untitled checklist"}</p>
+                    <p className="text-xs text-muted-foreground">ID: {submission.id}</p>
                   </td>
 
-                  <td className="px-4 py-4">
-                    {submission.rooms?.name ?? "No room selected"}
-                  </td>
+                  <td className="px-4 py-4">{submission.rooms?.name ?? "No room selected"}</td>
 
-                  <td className="px-4 py-4">
-                    {submission.staff_member_name ?? "Unknown"}
-                  </td>
+                  <td className="px-4 py-4">{submission.staff_member_name ?? "Unknown"}</td>
 
                   <td className="px-4 py-4 text-muted-foreground">
                     {new Date(submission.submitted_at).toLocaleString()}

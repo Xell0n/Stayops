@@ -1,22 +1,12 @@
-import {
-  createFileRoute,
-  Navigate,
-  useNavigate,
-  useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Navigate, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -84,10 +74,7 @@ function CompleteFormPage() {
 
   const { data: rooms = [] } = useQuery({
     queryKey: ["rooms", companyId],
-    enabled:
-      !!companyId &&
-      form?.status === "published" &&
-      !!form.include_room,
+    enabled: !!companyId && form?.status === "published" && !!form.include_room,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("rooms")
@@ -151,11 +138,23 @@ function CompleteFormPage() {
         value: responses[field.id] || "",
       }));
 
-      const { error: responseError } = await supabase
-        .from("form_responses")
-        .insert(responseRows);
+      const { error: responseError } = await supabase.from("form_responses").insert(responseRows);
 
       if (responseError) throw responseError;
+
+      await logMutationEvent({
+        companyId,
+        action: "form_submission_created",
+        resourceType: "form_submission",
+        resourceId: submission.id,
+        resourceLabel: form?.title ?? "Completed form",
+        metadata: {
+          formId,
+          roomId: form?.include_room ? roomId || null : null,
+          responseCount: responseRows.length,
+          staffMemberName: staffMemberName.trim() || null,
+        },
+      });
 
       toast.success("Form completed");
       navigate({ to: "/submissions" });
@@ -168,11 +167,7 @@ function CompleteFormPage() {
   };
 
   if (membershipLoading || formLoading) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Loading form...
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">Loading form...</p>;
   }
 
   if (!membership?.company) {
@@ -186,15 +181,12 @@ function CompleteFormPage() {
           <CardHeader>
             <CardTitle>Form unavailable</CardTitle>
             <CardDescription>
-              This form is not published or is no longer available for
-              completion.
+              This form is not published or is no longer available for completion.
             </CardDescription>
           </CardHeader>
 
           <CardContent>
-            <Button onClick={() => navigate({ to: "/forms" })}>
-              Back to forms
-            </Button>
+            <Button onClick={() => navigate({ to: "/forms" })}>Back to forms</Button>
           </CardContent>
         </Card>
       </div>
@@ -204,12 +196,8 @@ function CompleteFormPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {form?.title || "Complete Form"}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Complete the checklist below.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">{form?.title || "Complete Form"}</h1>
+        <p className="text-sm text-muted-foreground">Complete the checklist below.</p>
       </div>
 
       <Card>
@@ -256,10 +244,7 @@ function CompleteFormPage() {
                       className="h-5 w-5"
                       checked={responses[field.id] === "true"}
                       onChange={(e) =>
-                        updateResponse(
-                          field.id,
-                          e.target.checked ? "true" : "false",
-                        )
+                        updateResponse(field.id, e.target.checked ? "true" : "false")
                       }
                     />
                     {field.label}
@@ -271,18 +256,14 @@ function CompleteFormPage() {
                     {field.field_type === "text" && (
                       <Input
                         value={responses[field.id] || ""}
-                        onChange={(e) =>
-                          updateResponse(field.id, e.target.value)
-                        }
+                        onChange={(e) => updateResponse(field.id, e.target.value)}
                       />
                     )}
 
                     {field.field_type === "textarea" && (
                       <Textarea
                         value={responses[field.id] || ""}
-                        onChange={(e) =>
-                          updateResponse(field.id, e.target.value)
-                        }
+                        onChange={(e) => updateResponse(field.id, e.target.value)}
                       />
                     )}
 
@@ -290,9 +271,7 @@ function CompleteFormPage() {
                       <select
                         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                         value={responses[field.id] || ""}
-                        onChange={(e) =>
-                          updateResponse(field.id, e.target.value)
-                        }
+                        onChange={(e) => updateResponse(field.id, e.target.value)}
                       >
                         <option value="">Select</option>
                         <option value="yes">Yes</option>
@@ -304,9 +283,7 @@ function CompleteFormPage() {
                       <Input
                         type="number"
                         value={responses[field.id] || ""}
-                        onChange={(e) =>
-                          updateResponse(field.id, e.target.value)
-                        }
+                        onChange={(e) => updateResponse(field.id, e.target.value)}
                       />
                     )}
                   </>

@@ -1,23 +1,14 @@
-import {
-  createFileRoute,
-  Navigate,
-  useNavigate,
-} from "@tanstack/react-router";
+import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
@@ -89,17 +80,34 @@ function NewFormPage() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.from("forms").insert({
-        company_id: companyId,
-        department_id: departmentId || null,
-        title: title.trim(),
-        description: description.trim() || null,
-        include_room: includeRoom,
-        status: "draft",
-        created_by: user.id,
-      });
+      const { data: createdForm, error } = await supabase
+        .from("forms")
+        .insert({
+          company_id: companyId,
+          department_id: departmentId || null,
+          title: title.trim(),
+          description: description.trim() || null,
+          include_room: includeRoom,
+          status: "draft",
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
 
       if (error) throw error;
+
+      await logMutationEvent({
+        companyId,
+        action: "form_created",
+        resourceType: "form",
+        resourceId: createdForm.id,
+        resourceLabel: title.trim(),
+        metadata: {
+          departmentId: departmentId || null,
+          includeRoom,
+          status: "draft",
+        },
+      });
 
       await qc.invalidateQueries({ queryKey: ["forms", companyId] });
 
@@ -119,8 +127,7 @@ function NewFormPage() {
         <CardHeader>
           <CardTitle>Create Form</CardTitle>
           <CardDescription>
-            Start with the basic form details. Fields/checklist questions will
-            come next.
+            Start with the basic form details. Fields/checklist questions will come next.
           </CardDescription>
         </CardHeader>
 
@@ -173,12 +180,10 @@ function NewFormPage() {
               />
 
               <span>
-                <span className="block text-sm font-medium">
-                  Include room selection
-                </span>
+                <span className="block text-sm font-medium">Include room selection</span>
                 <span className="block text-sm text-muted-foreground">
-                  Show a room dropdown when staff complete this form. Use this
-                  for room inspections, housekeeping checks and room-based tasks.
+                  Show a room dropdown when staff complete this form. Use this for room inspections,
+                  housekeeping checks and room-based tasks.
                 </span>
               </span>
             </label>
@@ -188,11 +193,7 @@ function NewFormPage() {
                 {busy ? "Creating..." : "Create Form"}
               </Button>
 
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigate({ to: "/forms" })}
-              >
+              <Button type="button" variant="outline" onClick={() => navigate({ to: "/forms" })}>
                 Cancel
               </Button>
             </div>

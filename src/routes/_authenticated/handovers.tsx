@@ -4,17 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent, logPrintEvent, logViewEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/handovers")({
@@ -50,8 +45,7 @@ function HandoversPage() {
     hasRole(membership?.roles ?? [], "manager");
 
   const canManageHandovers =
-    Boolean(membership?.isPlatformAdmin) ||
-    Boolean(membership?.isCompanyAdmin);
+    Boolean(membership?.isPlatformAdmin) || Boolean(membership?.isCompanyAdmin);
 
   const [shiftDate, setShiftDate] = useState("");
   const [shiftType, setShiftType] = useState<ShiftType>("Day");
@@ -67,8 +61,7 @@ function HandoversPage() {
 
   const [search, setSearch] = useState("");
   const [shiftFilter, setShiftFilter] = useState<"all" | ShiftType>("all");
-  const [selectedHandover, setSelectedHandover] =
-    useState<Handover | null>(null);
+  const [selectedHandover, setSelectedHandover] = useState<Handover | null>(null);
 
   const { data: handovers = [], isLoading } = useQuery<Handover[]>({
     queryKey: ["handovers", companyId],
@@ -76,7 +69,8 @@ function HandoversPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("handover_notes")
-        .select(`
+        .select(
+          `
           id,
           shift_date,
           shift_type,
@@ -89,7 +83,8 @@ function HandoversPage() {
           tasks_outstanding,
           notes_for_next_manager,
           created_at
-        `)
+        `,
+        )
         .eq("company_id", companyId!)
         .is("archived_at", null)
         .order("created_at", { ascending: false });
@@ -116,8 +111,7 @@ function HandoversPage() {
         handover.tasks_outstanding?.toLowerCase().includes(q) ||
         handover.notes_for_next_manager?.toLowerCase().includes(q);
 
-      const matchesShift =
-        shiftFilter === "all" || handover.shift_type === shiftFilter;
+      const matchesShift = shiftFilter === "all" || handover.shift_type === shiftFilter;
 
       return matchesSearch && matchesShift;
     });
@@ -189,6 +183,18 @@ function HandoversPage() {
 
       if (error) throw error;
 
+      await logMutationEvent({
+        companyId,
+        action: "handover_created",
+        resourceType: "handover",
+        resourceLabel: `${shiftDate} ${shiftType} Shift Handover`,
+        metadata: {
+          shiftDate,
+          shiftType,
+          dutyManager: dutyManager.trim(),
+        },
+      });
+
       resetForm();
       await qc.invalidateQueries({ queryKey: ["handovers", companyId] });
 
@@ -201,7 +207,7 @@ function HandoversPage() {
     }
   };
 
-  const archiveHandover = async (handoverId: string) => {
+  const archiveHandover = async (handover: Handover) => {
     if (!canManageHandovers || !user) {
       toast.error("Only admins can archive handovers");
       return;
@@ -216,7 +222,7 @@ function HandoversPage() {
         archived_at: new Date().toISOString(),
         archived_by: user.id,
       })
-      .eq("id", handoverId)
+      .eq("id", handover.id)
       .eq("company_id", companyId!);
 
     if (error) {
@@ -224,7 +230,19 @@ function HandoversPage() {
       return;
     }
 
-    if (selectedHandover?.id === handoverId) {
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "handover_archived",
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+      metadata: {
+        shiftDate: handover.shift_date,
+        shiftType: handover.shift_type,
+      },
+    });
+
+    if (selectedHandover?.id === handover.id) {
       setSelectedHandover(null);
     }
 
@@ -236,18 +254,35 @@ function HandoversPage() {
     toast.success("Handover archived");
   };
 
+  const viewHandover = async (handover: Handover) => {
+    setSelectedHandover(handover);
+    await logViewEvent({
+      companyId: companyId!,
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+    });
+  };
+
+  const printHandover = async (handover: Handover) => {
+    await logPrintEvent({
+      companyId: companyId!,
+      resourceType: "handover",
+      resourceId: handover.id,
+      resourceLabel: `${handover.shift_date} ${handover.shift_type} Shift Handover`,
+    });
+    window.print();
+  };
+
   return (
     <div className="space-y-6">
       <div className="print:hidden">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Duty Manager Handovers
-            </h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Duty Manager Handovers</h1>
 
             <p className="text-sm text-muted-foreground">
-              Record shift information and pass important updates to the next
-              duty manager.
+              Record shift information and pass important updates to the next duty manager.
             </p>
           </div>
 
@@ -261,9 +296,7 @@ function HandoversPage() {
             <select
               className="rounded-md border border-input bg-background px-3 py-2 text-sm"
               value={shiftFilter}
-              onChange={(e) =>
-                setShiftFilter(e.target.value as "all" | ShiftType)
-              }
+              onChange={(e) => setShiftFilter(e.target.value as "all" | ShiftType)}
             >
               <option value="all">All shifts</option>
               <option value="Day">Day</option>
@@ -283,9 +316,7 @@ function HandoversPage() {
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>New shift handover</CardTitle>
-          <CardDescription>
-            Complete this at the end of your shift.
-          </CardDescription>
+          <CardDescription>Complete this at the end of your shift.</CardDescription>
         </CardHeader>
 
         <CardContent>
@@ -379,16 +410,12 @@ function HandoversPage() {
       <Card className="print:hidden">
         <CardHeader>
           <CardTitle>Saved handovers</CardTitle>
-          <CardDescription>
-            View, print or archive previous duty manager handovers.
-          </CardDescription>
+          <CardDescription>View, print or archive previous duty manager handovers.</CardDescription>
         </CardHeader>
 
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">
-              Loading handovers...
-            </p>
+            <p className="text-sm text-muted-foreground">Loading handovers...</p>
           ) : handovers.length === 0 ? (
             <div className="rounded-lg border border-dashed p-8 text-center">
               <p className="font-medium">No handovers yet</p>
@@ -424,14 +451,10 @@ function HandoversPage() {
                         <ShiftBadge shift={handover.shift_type} />
                       </td>
 
-                      <td className="px-4 py-4">
-                        {handover.duty_manager ?? "Unknown"}
-                      </td>
+                      <td className="px-4 py-4">{handover.duty_manager ?? "Unknown"}</td>
 
                       <td className="max-w-[360px] px-4 py-4 text-muted-foreground">
-                        <p className="truncate">
-                          {handover.overall_shift_summary || "No summary"}
-                        </p>
+                        <p className="truncate">{handover.overall_shift_summary || "No summary"}</p>
                       </td>
 
                       <td className="px-4 py-4 text-muted-foreground">
@@ -443,7 +466,7 @@ function HandoversPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => setSelectedHandover(handover)}
+                            onClick={() => viewHandover(handover)}
                           >
                             View / Print
                           </Button>
@@ -452,7 +475,7 @@ function HandoversPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => archiveHandover(handover.id)}
+                              onClick={() => archiveHandover(handover)}
                             >
                               Archive
                             </Button>
@@ -472,6 +495,7 @@ function HandoversPage() {
         <HandoverModal
           handover={selectedHandover}
           onClose={() => setSelectedHandover(null)}
+          onPrint={() => printHandover(selectedHandover)}
         />
       )}
     </div>
@@ -481,9 +505,11 @@ function HandoversPage() {
 function HandoverModal({
   handover,
   onClose,
+  onPrint,
 }: {
   handover: Handover;
   onClose: () => void;
+  onPrint: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 print:static print:block print:bg-white print:p-0">
@@ -491,13 +517,11 @@ function HandoverModal({
         <div className="mb-4 flex items-start justify-between gap-4 print:hidden">
           <div>
             <h2 className="text-xl font-semibold">Handover details</h2>
-            <p className="text-sm text-muted-foreground">
-              Review or print this shift handover.
-            </p>
+            <p className="text-sm text-muted-foreground">Review or print this shift handover.</p>
           </div>
 
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => window.print()}>
+            <Button variant="outline" onClick={onPrint}>
               Print
             </Button>
             <Button variant="outline" onClick={onClose}>
@@ -508,9 +532,7 @@ function HandoverModal({
 
         <div className="hidden print:block">
           <h1 className="text-2xl font-bold">Duty Manager Handover</h1>
-          <p className="mb-6 text-sm">
-            Generated by StayOps on {new Date().toLocaleString()}
-          </p>
+          <p className="mb-6 text-sm">Generated by StayOps on {new Date().toLocaleString()}</p>
         </div>
 
         <div className="space-y-5">
@@ -524,24 +546,12 @@ function HandoverModal({
             </p>
           </div>
 
-          <PrintRow
-            title="Overall shift summary"
-            value={handover.overall_shift_summary}
-          />
+          <PrintRow title="Overall shift summary" value={handover.overall_shift_summary} />
           <PrintRow title="Guest issues" value={handover.guest_issues} />
-          <PrintRow
-            title="Maintenance issues"
-            value={handover.maintenance_issues}
-          />
+          <PrintRow title="Maintenance issues" value={handover.maintenance_issues} />
           <PrintRow title="Staffing issues" value={handover.staffing_issues} />
-          <PrintRow
-            title="Incidents / accidents"
-            value={handover.incidents_accidents}
-          />
-          <PrintRow
-            title="Tasks still outstanding"
-            value={handover.tasks_outstanding}
-          />
+          <PrintRow title="Incidents / accidents" value={handover.incidents_accidents} />
+          <PrintRow title="Tasks still outstanding" value={handover.tasks_outstanding} />
           <PrintRow
             title="Important notes for next duty manager"
             value={handover.notes_for_next_manager}
@@ -552,13 +562,7 @@ function HandoverModal({
   );
 }
 
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
       <Label>{label}</Label>
@@ -590,13 +594,7 @@ function TextAreaField({
   );
 }
 
-function PrintRow({
-  title,
-  value,
-}: {
-  title: string;
-  value: string | null;
-}) {
+function PrintRow({ title, value }: { title: string; value: string | null }) {
   return (
     <div className="rounded-lg border p-4 print:rounded-none">
       <p className="mb-1 font-medium">{title}</p>
@@ -616,9 +614,7 @@ function ShiftBadge({ shift }: { shift: ShiftType }) {
         : "bg-slate-100 text-slate-700";
 
   return (
-    <span
-      className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}
-    >
+    <span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${className}`}>
       {shift}
     </span>
   );

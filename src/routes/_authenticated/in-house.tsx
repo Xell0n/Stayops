@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { hasRole, useMembership } from "@/hooks/use-membership";
+import { logMutationEvent, logPrintEvent, logViewEvent } from "@/lib/audit-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -251,6 +252,20 @@ function InHousePage() {
     );
   }, [mealSeatSummary]);
 
+  useEffect(() => {
+    if (!companyId) return;
+
+    void logViewEvent({
+      companyId,
+      resourceType: "in_house_daily",
+      resourceId: reportDate,
+      resourceLabel: `In-House Daily ${reportDate}`,
+      metadata: {
+        reportDate,
+      },
+    });
+  }, [companyId, reportDate]);
+
   if (membershipLoading) return <div className="text-muted-foreground">Loading…</div>;
   if (!membership?.company) return <Navigate to="/onboarding" />;
 
@@ -292,27 +307,54 @@ function InHousePage() {
     setBusy(true);
 
     try {
-      const { error } = await supabase.from("in_house_daily").insert({
-        company_id: companyId,
-        room_id: roomId || null,
-        guest_name: guestName.trim(),
-        new_guest: newGuest,
-        guest_stage: guestStage,
-        arrival_date: arrivalDate || null,
-        departure_date: departureDate || null,
-        stay_duration: stayDuration.trim() || null,
-        activities_planned: activitiesPlanned.trim() || null,
-        dietary_information: dietaryInformation.trim() || null,
-        housekeeping_requests: housekeepingRequests.trim() || null,
-        general_guest_info: generalGuestInfo.trim() || null,
-        adults,
-        children,
-        pets,
-        status: guestStage === "checked_out" ? "checked_out" : "active",
-        created_by: user.id,
-      });
+      const { data: createdRow, error } = await supabase
+        .from("in_house_daily")
+        .insert({
+          company_id: companyId,
+          room_id: roomId || null,
+          guest_name: guestName.trim(),
+          new_guest: newGuest,
+          guest_stage: guestStage,
+          arrival_date: arrivalDate || null,
+          departure_date: departureDate || null,
+          stay_duration: stayDuration.trim() || null,
+          activities_planned: activitiesPlanned.trim() || null,
+          dietary_information: dietaryInformation.trim() || null,
+          housekeeping_requests: housekeepingRequests.trim() || null,
+          general_guest_info: generalGuestInfo.trim() || null,
+          adults,
+          children,
+          pets,
+          status: guestStage === "checked_out" ? "checked_out" : "active",
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
 
       if (error) throw error;
+
+      await logMutationEvent({
+        companyId,
+        action: "in_house_daily_row_created",
+        resourceType: "in_house_daily",
+        resourceId: createdRow.id,
+        resourceLabel: selectedRoomLabel(rooms, roomId) ?? "In-house guest stay",
+        metadata: {
+          stage: guestStage,
+          status: guestStage === "checked_out" ? "checked_out" : "active",
+          roomId: roomId || null,
+          roomName: selectedRoomLabel(rooms, roomId),
+          adults,
+          children,
+          pets,
+          arrivalDate: arrivalDate || null,
+          departureDate: departureDate || null,
+          hasActivities: Boolean(activitiesPlanned.trim()),
+          hasDietaryInformation: Boolean(dietaryInformation.trim()),
+          hasHousekeepingRequests: Boolean(housekeepingRequests.trim()),
+          hasGeneralGuestInfo: Boolean(generalGuestInfo.trim()),
+        },
+      });
 
       resetForm();
       await qc.invalidateQueries({ queryKey: ["in-house", companyId] });
@@ -324,19 +366,36 @@ function InHousePage() {
     }
   };
 
-  const updateStatus = async (rowId: string, status: GuestStatus) => {
+  const updateStatus = async (row: InHouseRow, status: GuestStatus) => {
     const { error } = await supabase
       .from("in_house_daily")
       .update({
         status,
         guest_stage: status === "checked_out" ? "checked_out" : "stayover",
       })
-      .eq("id", rowId);
+      .eq("id", row.id);
 
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    await logMutationEvent({
+      companyId: companyId!,
+      action:
+        status === "checked_out" ? "in_house_daily_row_checked_out" : "in_house_daily_row_restored",
+      resourceType: "in_house_daily",
+      resourceId: row.id,
+      resourceLabel: inHouseRowLabel(row),
+      metadata: {
+        oldStatus: row.status,
+        newStatus: status,
+        oldStage: row.guest_stage,
+        newStage: status === "checked_out" ? "checked_out" : "stayover",
+        roomId: row.room_id,
+        roomName: row.rooms?.name ?? null,
+      },
+    });
 
     await qc.invalidateQueries({ queryKey: ["in-house", companyId] });
     toast.success("Status updated");
@@ -381,21 +440,55 @@ function InHousePage() {
       return;
     }
 
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "in_house_daily_row_updated",
+      resourceType: "in_house_daily",
+      resourceId: editingRow.id,
+      resourceLabel: inHouseRowLabel(editingRow),
+      metadata: {
+        stage: editingRow.guest_stage,
+        status: editingRow.guest_stage === "checked_out" ? "checked_out" : "active",
+        roomId: editingRow.room_id,
+        adults: editingRow.adults,
+        children: editingRow.children,
+        pets: editingRow.pets,
+        hasActivities: Boolean(editingRow.activities_planned?.trim()),
+        hasDietaryInformation: Boolean(editingRow.dietary_information?.trim()),
+        hasHousekeepingRequests: Boolean(editingRow.housekeeping_requests?.trim()),
+        hasGeneralGuestInfo: Boolean(editingRow.general_guest_info?.trim()),
+      },
+    });
+
     setEditingRow(null);
     await qc.invalidateQueries({ queryKey: ["in-house", companyId] });
     toast.success("Guest stay updated");
   };
 
-  const removeRow = async (rowId: string) => {
+  const removeRow = async (row: InHouseRow) => {
     const confirmed = window.confirm("Delete this in-house daily row?");
     if (!confirmed) return;
 
-    const { error } = await supabase.from("in_house_daily").delete().eq("id", rowId);
+    const { error } = await supabase.from("in_house_daily").delete().eq("id", row.id);
 
     if (error) {
       toast.error(error.message);
       return;
     }
+
+    await logMutationEvent({
+      companyId: companyId!,
+      action: "in_house_daily_row_deleted",
+      resourceType: "in_house_daily",
+      resourceId: row.id,
+      resourceLabel: inHouseRowLabel(row),
+      metadata: {
+        stage: row.guest_stage,
+        status: row.status,
+        roomId: row.room_id,
+        roomName: row.rooms?.name ?? null,
+      },
+    });
 
     await qc.invalidateQueries({ queryKey: ["in-house", companyId] });
     toast.success("Row deleted");
@@ -431,6 +524,23 @@ function InHousePage() {
 
       if (error) throw error;
 
+      await logMutationEvent({
+        companyId,
+        action: "meal_seats_updated",
+        resourceType: "in_house_daily_summary",
+        resourceId: reportDate,
+        resourceLabel: `Meal seats ${reportDate}`,
+        metadata: {
+          reportDate,
+          breakfastSeats: breakfast,
+          lunchSeats: lunch,
+          dinnerSeats: dinner,
+          automaticBreakfast: automaticMealSeats.breakfast,
+          automaticLunch: automaticMealSeats.lunch,
+          automaticDinner: automaticMealSeats.dinner,
+        },
+      });
+
       await qc.invalidateQueries({
         queryKey: ["in-house-meal-seats", companyId, reportDate],
       });
@@ -456,6 +566,20 @@ function InHousePage() {
 
       if (error) throw error;
 
+      await logMutationEvent({
+        companyId,
+        action: "meal_seats_reset",
+        resourceType: "in_house_daily_summary",
+        resourceId: reportDate,
+        resourceLabel: `Meal seats ${reportDate}`,
+        metadata: {
+          reportDate,
+          automaticBreakfast: automaticMealSeats.breakfast,
+          automaticLunch: automaticMealSeats.lunch,
+          automaticDinner: automaticMealSeats.dinner,
+        },
+      });
+
       setBreakfastSeats("");
       setLunchSeats("");
       setDinnerSeats("");
@@ -470,6 +594,26 @@ function InHousePage() {
     }
   };
 
+  const printInHouseDaily = async () => {
+    if (companyId) {
+      await logPrintEvent({
+        companyId,
+        resourceType: "in_house_daily",
+        resourceId: reportDate,
+        resourceLabel: `In-House Daily ${reportDate}`,
+        metadata: {
+          reportDate,
+          activeRows: activeRows.length,
+          breakfastSeats: effectiveMealSeats.breakfast,
+          lunchSeats: effectiveMealSeats.lunch,
+          dinnerSeats: effectiveMealSeats.dinner,
+        },
+      });
+    }
+
+    window.print();
+  };
+
   return (
     <div className="space-y-6">
       <div className="print:hidden">
@@ -482,7 +626,7 @@ function InHousePage() {
             </p>
           </div>
 
-          <Button variant="outline" onClick={() => window.print()}>
+          <Button variant="outline" onClick={printInHouseDaily}>
             Print In-House Daily
           </Button>
         </div>
@@ -855,7 +999,7 @@ function InHousePage() {
                                   size="sm"
                                   onClick={() =>
                                     updateStatus(
-                                      row.id,
+                                      row,
                                       row.status === "active" ? "checked_out" : "active",
                                     )
                                   }
@@ -867,7 +1011,7 @@ function InHousePage() {
                                   type="button"
                                   variant="destructive"
                                   size="sm"
-                                  onClick={() => removeRow(row.id)}
+                                  onClick={() => removeRow(row)}
                                 >
                                   Delete
                                 </Button>
@@ -1261,6 +1405,14 @@ function getLocalDate() {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function selectedRoomLabel(rooms: Room[], roomId: string) {
+  return rooms.find((room) => room.id === roomId)?.name ?? null;
+}
+
+function inHouseRowLabel(row: InHouseRow) {
+  return row.rooms?.name ?? `${formatStage(row.guest_stage)} stay`;
 }
 
 function StageBadge({ stage }: { stage: GuestStage }) {
