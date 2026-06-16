@@ -35,6 +35,7 @@ type StorageSettings = {
 type SharePointLocation = {
   id: string;
   company_id: string;
+  site_id: string | null;
   drive_id: string | null;
   folder_item_id: string | null;
   display_name: string;
@@ -49,6 +50,13 @@ type GraphUploadResponse = {
     code?: string;
     message?: string;
   };
+};
+
+type SafeUploadError = Error & {
+  safeMessage: string;
+  graphStatus?: number;
+  graphErrorCode?: string | null;
+  graphErrorMessage?: string | null;
 };
 
 function jsonResponse(body: Record<string, unknown>, status = 200) {
@@ -341,10 +349,21 @@ async function uploadPdfToSharePoint(input: {
   pdfBytes: Uint8Array;
 }) {
   if (!input.location.drive_id || !input.location.folder_item_id) {
-    throw new Error("SharePoint location is incomplete");
+    const error = new Error("SharePoint location is incomplete") as SafeUploadError;
+    error.safeMessage = !input.location.drive_id ? "Invalid drive_id" : "Invalid folder_item_id";
+    throw error;
   }
 
-  const accessToken = await getMicrosoftAccessToken(input.supabaseAdmin, input.companyId);
+  let accessToken = "";
+
+  try {
+    accessToken = await getMicrosoftAccessToken(input.supabaseAdmin, input.companyId);
+  } catch {
+    const error = new Error("Microsoft connection expired") as SafeUploadError;
+    error.safeMessage = "Microsoft connection expired";
+    throw error;
+  }
+
   const uploadUrl =
     `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(input.location.drive_id)}` +
     `/items/${encodeURIComponent(input.location.folder_item_id)}:/${encodeURIComponent(input.fileName)}:/content`;
@@ -361,9 +380,17 @@ async function uploadPdfToSharePoint(input: {
   const data = (await response.json().catch(() => ({}))) as GraphUploadResponse;
 
   if (!response.ok) {
-    const message = data.error?.message || "SharePoint upload failed";
-    const error = new Error(message) as Error & { code?: string };
-    error.code = data.error?.code;
+    const graphErrorCode = data.error?.code ?? null;
+    const graphErrorMessage = data.error?.message ?? null;
+    const error = new Error(graphErrorMessage || "SharePoint upload failed") as SafeUploadError;
+    error.safeMessage = classifyGraphUploadError(
+      response.status,
+      graphErrorCode,
+      graphErrorMessage,
+    );
+    error.graphStatus = response.status;
+    error.graphErrorCode = graphErrorCode;
+    error.graphErrorMessage = graphErrorMessage;
     throw error;
   }
 
@@ -372,6 +399,49 @@ async function uploadPdfToSharePoint(input: {
     fileName: data.name ?? input.fileName,
     webUrl: data.webUrl ?? null,
   };
+}
+
+function classifyGraphUploadError(
+  status: number,
+  code?: string | null,
+  message?: string | null,
+) {
+  const normalised = `${code ?? ""} ${message ?? ""}`.toLowerCase();
+
+  if (status === 401) return "Graph 401: Microsoft connection expired";
+  if (status === 403) {
+    if (
+      normalised.includes("sites.readwrite.all") ||
+      normalised.includes("accessdenied") ||
+      normalised.includes("access denied") ||
+      normalised.includes("insufficient privileges") ||
+      normalised.includes("permission")
+    ) {
+      return "Graph 403: Missing Sites.ReadWrite.All permission";
+    }
+
+    return "Graph 403: SharePoint upload permission denied";
+  }
+  if (status === 404) {
+    if (normalised.includes("drive")) return "Graph 404: Invalid drive_id";
+    if (normalised.includes("item") || normalised.includes("folder")) {
+      return "Graph 404: SharePoint folder not found or invalid folder_item_id";
+    }
+
+    return "Graph 404: SharePoint folder not found";
+  }
+
+  if (normalised.includes("itemnotfound")) {
+    return "SharePoint folder not found";
+  }
+  if (normalised.includes("invalidrequest") && normalised.includes("drive")) {
+    return "Invalid drive_id";
+  }
+  if (normalised.includes("invalidrequest") && normalised.includes("item")) {
+    return "Invalid folder_item_id";
+  }
+
+  return `Graph ${status}: ${message || code || "SharePoint upload failed"}`;
 }
 
 Deno.serve(async (req) => {
@@ -465,7 +535,7 @@ Deno.serve(async (req) => {
     const fileName = `${sanitizeFileName(form.title)}-${submittedAt.slice(0, 10)}-${submissionId}.pdf`;
     let location: SharePointLocation | null = null;
     let uploadResult: { fileId: string | null; fileName: string; webUrl: string | null } | null = null;
-    let uploadError: (Error & { code?: string }) | null = null;
+    let uploadError: SafeUploadError | null = null;
 
     if (needsSharePoint) {
       if (!settings.sharepoint_location_id) {
@@ -474,7 +544,7 @@ Deno.serve(async (req) => {
 
       const { data: locationData, error: locationError } = await supabaseAdmin
         .from("sharepoint_locations")
-        .select("id, company_id, drive_id, folder_item_id, display_name, active")
+        .select("id, company_id, site_id, drive_id, folder_item_id, display_name, active")
         .eq("id", settings.sharepoint_location_id)
         .eq("company_id", companyId)
         .eq("active", true)
@@ -508,7 +578,7 @@ Deno.serve(async (req) => {
           pdfBytes,
         });
       } catch (err) {
-        uploadError = err as Error & { code?: string };
+        uploadError = err as SafeUploadError;
         await logAuditEvent(supabaseAdmin, {
           companyId,
           user,
@@ -520,16 +590,25 @@ Deno.serve(async (req) => {
             formId,
             storageMode: settings.storage_mode,
             sharePointLocationId: location.id,
-            errorCode: uploadError.code ?? null,
-            errorMessage: uploadError.message,
+            graphStatus: uploadError.graphStatus ?? null,
+            graphErrorCode: uploadError.graphErrorCode ?? null,
+            graphErrorMessage: uploadError.graphErrorMessage ?? uploadError.message,
+            safeErrorMessage: uploadError.safeMessage ?? uploadError.message,
+            siteId: location.site_id,
+            driveId: location.drive_id,
+            folderItemId: location.folder_item_id,
           },
         });
 
         if (settings.storage_mode === "sharepoint_only") {
           return jsonResponse(
             {
-              error:
-                "SharePoint upload failed. The form was not completed and answers were not stored in StayOps.",
+              error: uploadError.safeMessage ?? "SharePoint upload failed",
+              uploadError: {
+                message: uploadError.safeMessage ?? "SharePoint upload failed",
+                graphStatus: uploadError.graphStatus ?? null,
+                graphErrorCode: uploadError.graphErrorCode ?? null,
+              },
             },
             502,
           );
@@ -581,8 +660,8 @@ Deno.serve(async (req) => {
         file_id: uploadResult?.fileId ?? null,
         file_name: uploadResult?.fileName ?? fileName,
         web_url: uploadResult?.webUrl ?? null,
-        error_code: uploadError?.code ?? null,
-        error_message: uploadError?.message ?? null,
+        error_code: uploadError?.graphErrorCode ?? null,
+        error_message: uploadError?.safeMessage ?? uploadError?.message ?? null,
         attempt_count: 1,
       });
 
@@ -628,6 +707,13 @@ Deno.serve(async (req) => {
       submissionId: submission.id,
       storageMode: settings.storage_mode,
       sharePointUploadStatus: needsSharePoint ? (uploadResult ? "uploaded" : "failed") : "not_required",
+      sharePointUploadError: uploadError
+        ? {
+            message: uploadError.safeMessage ?? uploadError.message,
+            graphStatus: uploadError.graphStatus ?? null,
+            graphErrorCode: uploadError.graphErrorCode ?? null,
+          }
+        : null,
       sharePointUrl: uploadResult?.webUrl ?? null,
     });
   } catch (err) {

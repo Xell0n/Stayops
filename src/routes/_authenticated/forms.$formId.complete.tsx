@@ -116,7 +116,12 @@ function CompleteFormPage() {
       if (data?.error) throw new Error(data.error);
 
       if (data?.sharePointUploadStatus === "failed") {
-        toast.warning("Form completed, but the SharePoint upload failed. Admins can review it.");
+        const uploadMessage =
+          typeof data?.sharePointUploadError?.message === "string"
+            ? data.sharePointUploadError.message
+            : "SharePoint upload failed";
+
+        toast.warning(`Form completed, but SharePoint upload failed: ${uploadMessage}`);
       } else {
         toast.success("Form completed");
       }
