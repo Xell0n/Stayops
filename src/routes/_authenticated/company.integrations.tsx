@@ -72,6 +72,8 @@ function CompanyIntegrationsPage() {
   const [folderTrail, setFolderTrail] = useState<SharePointFolder[]>([]);
   const [browserBusy, setBrowserBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [siteSearchCompleted, setSiteSearchCompleted] = useState(false);
+  const [siteSearchError, setSiteSearchError] = useState<string | null>(null);
 
   const companyId = membership?.company?.id;
   const canManageIntegrations = hasRole(
@@ -149,7 +151,10 @@ function CompanyIntegrationsPage() {
       },
     });
 
-    if (error) throw error;
+    if (error) {
+      throw new Error(await getFunctionErrorMessage(error));
+    }
+
     return data as Record<string, unknown>;
   };
 
@@ -214,14 +219,32 @@ function CompanyIntegrationsPage() {
   };
 
   const loadSites = async () => {
+    console.log("[SharePoint] Search sites clicked");
     setBrowserBusy(true);
+    setSiteSearchCompleted(false);
+    setSiteSearchError(null);
 
     try {
-      const data = await invokeBrowser({
+      const payload = {
         action: "sites",
         query: siteSearch,
+      };
+      console.log("[SharePoint] Search sites payload", payload);
+      const data = await invokeBrowser({
+        ...payload,
       });
-      setSites((data.sites as SharePointSite[]) ?? []);
+      console.log("[SharePoint] Search sites response shape", {
+        keys: data && typeof data === "object" ? Object.keys(data) : [],
+        sitesIsArray: Array.isArray(data?.sites),
+        valueIsArray: Array.isArray(data?.value),
+        siteCount: Array.isArray(data?.sites)
+          ? data.sites.length
+          : Array.isArray(data?.value)
+            ? data.value.length
+            : null,
+      });
+      const nextSites = normaliseSiteResponse(data);
+      setSites(nextSites);
       setSelectedSite(null);
       setSelectedDrive(null);
       setCurrentFolder(null);
@@ -229,8 +252,13 @@ function CompanyIntegrationsPage() {
       setFolderTrail([]);
       setDrives([]);
       setFolders([]);
+      setSiteSearchCompleted(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Could not load SharePoint sites";
+      console.error("[SharePoint] Search sites failed", msg);
+      setSiteSearchError(msg);
+      setSites([]);
+      setSiteSearchCompleted(true);
       toast.error(msg);
     } finally {
       setBrowserBusy(false);
@@ -553,6 +581,18 @@ function CompanyIntegrationsPage() {
               </div>
             )}
 
+            {siteSearchCompleted && sites.length === 0 && !siteSearchError && (
+              <div className="rounded-md border bg-background px-3 py-2 text-sm text-muted-foreground">
+                No sites found. Try a different SharePoint site name.
+              </div>
+            )}
+
+            {siteSearchError && (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+                {siteSearchError}
+              </div>
+            )}
+
             {drives.length > 0 && (
               <div className="space-y-2">
                 <h3 className="text-sm font-medium">Document libraries</h3>
@@ -687,4 +727,60 @@ function statusClassName(status: MicrosoftConnection["status"] | "not_connected"
     default:
       return "text-amber-700";
   }
+}
+
+function normaliseSiteResponse(data: Record<string, unknown>) {
+  const rawSites = Array.isArray(data?.sites)
+    ? data.sites
+    : Array.isArray(data?.value)
+      ? data.value
+      : [];
+
+  return rawSites
+    .map((site) => {
+      if (!site || typeof site !== "object") return null;
+
+      const row = site as Record<string, unknown>;
+      const id = typeof row.id === "string" ? row.id : "";
+      const name =
+        stringValue(row.name) ||
+        stringValue(row.displayName) ||
+        stringValue(row.webUrl) ||
+        id;
+
+      if (!id) return null;
+
+      return {
+        id,
+        name,
+        webUrl: stringValue(row.webUrl),
+      } satisfies SharePointSite;
+    })
+    .filter((site): site is SharePointSite => Boolean(site));
+}
+
+function stringValue(value: unknown) {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+async function getFunctionErrorMessage(error: unknown) {
+  const fallback = error instanceof Error ? error.message : "SharePoint request failed";
+  const context = error && typeof error === "object" && "context" in error ? error.context : null;
+
+  if (context instanceof Response) {
+    try {
+      const body = await context.clone().json();
+      if (body && typeof body.error === "string") return body.error;
+      if (body && typeof body.message === "string") return body.message;
+    } catch {
+      try {
+        const text = await context.clone().text();
+        if (text.trim()) return text;
+      } catch {
+        return fallback;
+      }
+    }
+  }
+
+  return fallback;
 }
