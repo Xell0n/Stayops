@@ -12,6 +12,12 @@ import { toast } from "sonner";
 
 type StorageMode = "stayops_db" | "sharepoint_only" | "both";
 
+type SharePointLocation = {
+  id: string;
+  display_name: string;
+  folder_path: string | null;
+};
+
 export const Route = createFileRoute("/_authenticated/forms/$formId/edit")({
   component: EditFormPage,
 });
@@ -32,6 +38,7 @@ function EditFormPage() {
   const [fieldType, setFieldType] = useState("text");
   const [includeRoom, setIncludeRoom] = useState(false);
   const [storageMode, setStorageMode] = useState<StorageMode>("stayops_db");
+  const [sharePointLocationId, setSharePointLocationId] = useState("");
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -76,8 +83,31 @@ function EditFormPage() {
   useEffect(() => {
     if (storageSettings?.storage_mode) {
       setStorageMode(storageSettings.storage_mode);
+      setSharePointLocationId(storageSettings.sharepoint_location_id ?? "");
     }
   }, [storageSettings]);
+
+  const { data: sharePointLocations = [] } = useQuery({
+    queryKey: ["sharepoint-locations", membership?.company?.id],
+    enabled: !!membership?.company,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("sharepoint_locations")
+        .select("id, display_name, folder_path")
+        .eq("company_id", membership!.company!.id)
+        .eq("active", true)
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      return data as SharePointLocation[];
+    },
+  });
+
+  useEffect(() => {
+    if (storageMode !== "stayops_db" && !sharePointLocationId && sharePointLocations.length > 0) {
+      setSharePointLocationId(sharePointLocations[0].id);
+    }
+  }, [sharePointLocationId, sharePointLocations, storageMode]);
 
   const { data: fields = [] } = useQuery({
     queryKey: ["form-fields", formId],
@@ -107,8 +137,11 @@ function EditFormPage() {
   }
 
   const saveSettings = async () => {
-    if (storageMode !== "stayops_db") {
-      toast.error("SharePoint storage is not connected yet. Use StayOps database for now.");
+    const selectedSharePointLocationId =
+      storageMode === "stayops_db" ? null : sharePointLocationId || null;
+
+    if (storageMode !== "stayops_db" && !selectedSharePointLocationId) {
+      toast.error("Choose a SharePoint save location before saving this storage mode.");
       return;
     }
 
@@ -132,7 +165,7 @@ function EditFormPage() {
             form_id: formId,
             company_id: membership.company.id,
             storage_mode: storageMode,
-            sharepoint_location_id: null,
+            sharepoint_location_id: selectedSharePointLocationId,
           },
           { onConflict: "form_id" },
         );
@@ -148,7 +181,8 @@ function EditFormPage() {
         metadata: {
           includeRoom,
           storageMode,
-          updatedFields: ["include_room", "storage_mode"],
+          sharePointLocationId: selectedSharePointLocationId,
+          updatedFields: ["include_room", "storage_mode", "sharepoint_location_id"],
         },
       });
 
@@ -268,9 +302,30 @@ function EditFormPage() {
             </select>
 
             {storageMode !== "stayops_db" && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                SharePoint location: Not Connected. Microsoft SharePoint integration is not
-                available yet, so this storage mode cannot be saved.
+              <div className="space-y-2">
+                {sharePointLocations.length > 0 ? (
+                  <>
+                    <Label htmlFor="sharePointLocation">SharePoint save location</Label>
+                    <select
+                      id="sharePointLocation"
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={sharePointLocationId}
+                      onChange={(e) => setSharePointLocationId(e.target.value)}
+                      required
+                    >
+                      {sharePointLocations.map((location) => (
+                        <option key={location.id} value={location.id}>
+                          {location.display_name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    SharePoint location: Not Connected. Add an active SharePoint location in
+                    Company Integrations before saving this storage mode.
+                  </div>
+                )}
               </div>
             )}
           </div>
