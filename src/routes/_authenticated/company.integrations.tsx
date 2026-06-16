@@ -62,6 +62,7 @@ function CompanyIntegrationsPage() {
   const [busy, setBusy] = useState(false);
   const [disconnectBusy, setDisconnectBusy] = useState(false);
   const [siteSearch, setSiteSearch] = useState("");
+  const [siteUrl, setSiteUrl] = useState("");
   const [sites, setSites] = useState<SharePointSite[]>([]);
   const [drives, setDrives] = useState<SharePointDrive[]>([]);
   const [folders, setFolders] = useState<SharePointFolder[]>([]);
@@ -74,6 +75,7 @@ function CompanyIntegrationsPage() {
   const [saveBusy, setSaveBusy] = useState(false);
   const [siteSearchCompleted, setSiteSearchCompleted] = useState(false);
   const [siteSearchError, setSiteSearchError] = useState<string | null>(null);
+  const [siteSearchMessage, setSiteSearchMessage] = useState<string | null>(null);
 
   const companyId = membership?.company?.id;
   const canManageIntegrations = hasRole(
@@ -223,11 +225,13 @@ function CompanyIntegrationsPage() {
     setBrowserBusy(true);
     setSiteSearchCompleted(false);
     setSiteSearchError(null);
+    setSiteSearchMessage(null);
 
     try {
       const payload = {
         action: "sites",
         query: siteSearch,
+        siteUrl,
       };
       console.log("[SharePoint] Search sites payload", payload);
       const data = await invokeBrowser({
@@ -242,9 +246,15 @@ function CompanyIntegrationsPage() {
           : Array.isArray(data?.value)
             ? data.value.length
             : null,
+        source: data?.source,
+        message: data?.message,
+        attempts: data?.attempts,
       });
       const nextSites = normaliseSiteResponse(data);
       setSites(nextSites);
+      setSiteSearchMessage(
+        typeof data.message === "string" ? data.message : nextSites.length > 0 ? "Sites found." : null,
+      );
       setSelectedSite(null);
       setSelectedDrive(null);
       setCurrentFolder(null);
@@ -257,6 +267,7 @@ function CompanyIntegrationsPage() {
       const msg = err instanceof Error ? err.message : "Could not load SharePoint sites";
       console.error("[SharePoint] Search sites failed", msg);
       setSiteSearchError(msg);
+      setSiteSearchMessage(null);
       setSites([]);
       setSiteSearchCompleted(true);
       toast.error(msg);
@@ -538,7 +549,7 @@ function CompanyIntegrationsPage() {
           <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
             <div className="space-y-2">
               <Label htmlFor="siteSearch">Find SharePoint site</Label>
-              <div className="flex flex-col gap-2 sm:flex-row">
+              <div className="grid gap-2 md:grid-cols-2">
                 <Input
                   id="siteSearch"
                   value={siteSearch}
@@ -546,6 +557,14 @@ function CompanyIntegrationsPage() {
                   placeholder="Search sites, e.g. Operations"
                   disabled={!microsoftConnected || browserBusy}
                 />
+                <Input
+                  value={siteUrl}
+                  onChange={(e) => setSiteUrl(e.target.value)}
+                  placeholder="Or paste site URL, e.g. https://stayops.sharepoint.com/sites/StayOpsTest"
+                  disabled={!microsoftConnected || browserBusy}
+                />
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Button
                   type="button"
                   onClick={loadSites}
@@ -553,8 +572,17 @@ function CompanyIntegrationsPage() {
                 >
                   {browserBusy ? "Loading..." : "Search sites"}
                 </Button>
+                <p className="text-xs text-muted-foreground">
+                  If name search returns nothing, paste the full SharePoint site URL.
+                </p>
               </div>
             </div>
+
+            {siteSearchMessage && sites.length > 0 && (
+              <div className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-950">
+                {siteSearchMessage}
+              </div>
+            )}
 
             {sites.length > 0 && (
               <div className="space-y-2">
@@ -583,7 +611,8 @@ function CompanyIntegrationsPage() {
 
             {siteSearchCompleted && sites.length === 0 && !siteSearchError && (
               <div className="rounded-md border bg-background px-3 py-2 text-sm text-muted-foreground">
-                No sites found. Try a different SharePoint site name.
+                {siteSearchMessage ||
+                  "No sites found by name. Try entering the full SharePoint site URL."}
               </div>
             )}
 

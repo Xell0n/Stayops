@@ -59,6 +59,57 @@ function encodeGraphPath(value: string) {
   return encodeURIComponent(value).replaceAll("%2F", "/");
 }
 
+function encodeGraphSitePath(value: string) {
+  const normalizedPath = value.startsWith("/") ? value : `/${value}`;
+  return normalizedPath
+    .split("/")
+    .map((segment) => (segment ? encodeURIComponent(segment) : ""))
+    .join("/");
+}
+
+function mapSite(site: GraphSite) {
+  return {
+    id: site.id,
+    name: site.displayName || site.name || site.webUrl || site.id,
+    webUrl: site.webUrl ?? null,
+  };
+}
+
+async function searchSites(accessToken: string, query: string) {
+  const graphPath = query ? `/sites?search=${encodeURIComponent(query)}` : "/sites?search=*";
+  const sites = await graphGet<GraphCollection<GraphSite>>(accessToken, graphPath);
+
+  return {
+    graphPath,
+    sites: (sites.value ?? []).map(mapSite),
+  };
+}
+
+async function resolveSiteUrl(accessToken: string, siteUrl: string) {
+  let parsedUrl: URL;
+
+  try {
+    parsedUrl = new URL(siteUrl);
+  } catch {
+    throw new Error("Enter a valid SharePoint site URL.");
+  }
+
+  const hostname = parsedUrl.hostname.trim();
+  const pathname = parsedUrl.pathname.replace(/\/+$/, "");
+
+  if (!hostname || !pathname || pathname === "/") {
+    throw new Error("Enter the full SharePoint site URL, including the /sites/... path.");
+  }
+
+  const graphPath = `/sites/${encodeURIComponent(hostname)}:${encodeGraphSitePath(pathname)}`;
+  const site = await graphGet<GraphSite>(accessToken, graphPath);
+
+  return {
+    graphPath,
+    site: mapSite(site),
+  };
+}
+
 function folderPathFromItem(item: GraphDriveItem) {
   const parentPath = item.parentReference?.path ?? "";
   const pathMarker = ":/";
@@ -106,17 +157,54 @@ Deno.serve(async (req) => {
 
     if (action === "sites") {
       const query = String(body?.query ?? "").trim();
-      const graphPath = query
-        ? `/sites?search=${encodeURIComponent(query)}`
-        : "/sites?search=*";
-      const sites = await graphGet<GraphCollection<GraphSite>>(accessToken, graphPath);
+      const siteUrl = String(body?.siteUrl ?? "").trim();
+      const attempts: string[] = [];
+
+      if (siteUrl) {
+        const resolved = await resolveSiteUrl(accessToken, siteUrl);
+        attempts.push(resolved.graphPath);
+
+        return jsonResponse({
+          sites: [resolved.site],
+          message: "Site resolved successfully.",
+          source: "site_url",
+          attempts,
+        });
+      }
+
+      const primary = await searchSites(accessToken, query);
+      attempts.push(primary.graphPath);
+
+      if (primary.sites.length > 0) {
+        return jsonResponse({
+          sites: primary.sites,
+          message: "Sites found by name.",
+          source: "name_search",
+          attempts,
+        });
+      }
+
+      const firstWord = query.split(/\s+/).find(Boolean) ?? "";
+
+      if (firstWord && firstWord !== query) {
+        const fallback = await searchSites(accessToken, firstWord);
+        attempts.push(fallback.graphPath);
+
+        if (fallback.sites.length > 0) {
+          return jsonResponse({
+            sites: fallback.sites,
+            message: "Sites found using a broader search.",
+            source: "broad_search",
+            attempts,
+          });
+        }
+      }
 
       return jsonResponse({
-        sites: (sites.value ?? []).map((site) => ({
-          id: site.id,
-          name: site.displayName || site.name || site.webUrl || site.id,
-          webUrl: site.webUrl ?? null,
-        })),
+        sites: [],
+        message: "No sites found by name. Try entering the full SharePoint site URL.",
+        source: "not_found",
+        attempts,
       });
     }
 
