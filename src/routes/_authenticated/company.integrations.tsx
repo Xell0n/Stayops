@@ -1,7 +1,7 @@
 import { createFileRoute, Navigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { hasRole, useMembership } from "@/hooks/use-membership";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,7 @@ function CompanyIntegrationsPage() {
   };
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [disconnectBusy, setDisconnectBusy] = useState(false);
 
   const companyId = membership?.company?.id;
   const canManageIntegrations = hasRole(
@@ -112,6 +113,36 @@ function CompanyIntegrationsPage() {
     }
   };
 
+  const disconnectMicrosoft = async () => {
+    if (!companyId) return;
+
+    const confirmed = window.confirm(
+      "Disconnect Microsoft 365 for this company? SharePoint locations will be disabled.",
+    );
+
+    if (!confirmed) return;
+
+    setDisconnectBusy(true);
+
+    try {
+      const { error } = await supabase.functions.invoke("microsoft-disconnect", {
+        body: {
+          companyId,
+        },
+      });
+
+      if (error) throw error;
+
+      toast.success("Microsoft 365 disconnected");
+      await qc.invalidateQueries({ queryKey: ["microsoft-connection", companyId] });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not disconnect Microsoft 365";
+      toast.error(msg);
+    } finally {
+      setDisconnectBusy(false);
+    }
+  };
+
   const status = connection?.status ?? "not_connected";
   const connectedName =
     connection?.microsoft_user_name || connection?.microsoft_user_email || "Microsoft 365";
@@ -148,7 +179,14 @@ function CompanyIntegrationsPage() {
                   {status === "connected" && (
                     <p className="mt-1 text-sm text-muted-foreground">
                       Connected as {connectedName}
-                      {connection?.tenant_id ? ` · Tenant ${connection.tenant_id}` : ""}
+                      {connection?.tenant_id ? ` - Tenant ${connection.tenant_id}` : ""}
+                    </p>
+                  )}
+
+                  {status === "connected" && connection?.last_error && (
+                    <p className="mt-2 flex items-center gap-2 text-sm text-amber-700">
+                      <AlertTriangle className="h-4 w-4" />
+                      Last reconnect attempt failed: {connection.last_error}
                     </p>
                   )}
 
@@ -163,21 +201,40 @@ function CompanyIntegrationsPage() {
                       Microsoft 365 is not connected for this company.
                     </p>
                   )}
+
+                  {status === "disabled" && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Microsoft 365 has been disconnected for this company.
+                    </p>
+                  )}
                 </div>
 
-                <Button type="button" onClick={connectMicrosoft} disabled={busy}>
-                  {busy ? (
-                    <>
-                      <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                      Starting...
-                    </>
-                  ) : (
-                    <>
-                      <ExternalLink className="mr-2 h-4 w-4" />
-                      {status === "connected" ? "Reconnect Microsoft 365" : "Connect Microsoft 365"}
-                    </>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  {status === "connected" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={disconnectMicrosoft}
+                      disabled={disconnectBusy || busy}
+                    >
+                      {disconnectBusy ? "Disconnecting..." : "Disconnect"}
+                    </Button>
                   )}
-                </Button>
+
+                  <Button type="button" onClick={connectMicrosoft} disabled={busy || disconnectBusy}>
+                    {busy ? (
+                      <>
+                        <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                        Starting...
+                      </>
+                    ) : (
+                      <>
+                        <ExternalLink className="mr-2 h-4 w-4" />
+                        {status === "connected" ? "Reconnect Microsoft 365" : "Connect Microsoft 365"}
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
             </div>
           )}

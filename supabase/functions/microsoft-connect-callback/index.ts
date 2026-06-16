@@ -1,12 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-
-type StatePayload = {
-  companyId: string;
-  userId: string;
-  nonce: string;
-  exp: number;
-};
+import { encryptToken, hashOpaqueState } from "../_shared/microsoft-tokens.ts";
 
 type MicrosoftTokenResponse = {
   token_type?: string;
@@ -14,7 +8,6 @@ type MicrosoftTokenResponse = {
   expires_in?: number;
   access_token?: string;
   refresh_token?: string;
-  id_token?: string;
   error?: string;
   error_description?: string;
 };
@@ -26,12 +19,13 @@ type MicrosoftMe = {
   userPrincipalName?: string | null;
 };
 
-function base64UrlEncode(value: Uint8Array | string) {
-  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
+type OAuthStateRow = {
+  id: string;
+  company_id: string;
+  user_id: string;
+  expires_at: string;
+  consumed_at: string | null;
+};
 
 function base64UrlDecode(value: string) {
   const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
@@ -48,82 +42,6 @@ function base64UrlDecodeJson<T>(value: string): T {
   return JSON.parse(new TextDecoder().decode(base64UrlDecode(value))) as T;
 }
 
-async function signPayload(encodedPayload: string, secret: string) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(encodedPayload),
-  );
-  return base64UrlEncode(new Uint8Array(signature));
-}
-
-function timingSafeEqual(left: string, right: string) {
-  if (left.length !== right.length) return false;
-
-  let result = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    result |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
-  return result === 0;
-}
-
-async function verifyState(state: string, secret: string) {
-  const [encodedPayload, signature] = state.split(".");
-
-  if (!encodedPayload || !signature) {
-    throw new Error("Invalid Microsoft connection state");
-  }
-
-  const expectedSignature = await signPayload(encodedPayload, secret);
-
-  if (!timingSafeEqual(signature, expectedSignature)) {
-    throw new Error("Invalid Microsoft connection state");
-  }
-
-  const payload = base64UrlDecodeJson<StatePayload>(encodedPayload);
-
-  if (!payload.companyId || !payload.userId || !payload.exp) {
-    throw new Error("Invalid Microsoft connection state");
-  }
-
-  if (payload.exp < Math.floor(Date.now() / 1000)) {
-    throw new Error("Microsoft connection state expired");
-  }
-
-  return payload;
-}
-
-async function encryptToken(token: string, secret: string) {
-  const secretHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    secretHash,
-    { name: "AES-GCM" },
-    false,
-    ["encrypt"],
-  );
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    key,
-    new TextEncoder().encode(token),
-  );
-
-  return JSON.stringify({
-    v: 1,
-    alg: "AES-256-GCM",
-    iv: base64UrlEncode(iv),
-    ciphertext: base64UrlEncode(new Uint8Array(ciphertext)),
-  });
-}
-
 function decodeJwtPayload(token: string) {
   const [, payload] = token.split(".");
   if (!payload) return {};
@@ -135,8 +53,40 @@ function appRedirect(path: string) {
   return Response.redirect(`${appUrl}${path}`, 302);
 }
 
+async function consumeOAuthState(supabaseAdmin: any, state: string) {
+  const stateHash = await hashOpaqueState(state);
+  const { data: stateRow, error: stateError } = await supabaseAdmin
+    .from("microsoft_oauth_states")
+    .select("id, company_id, user_id, expires_at, consumed_at")
+    .eq("state_hash", stateHash)
+    .maybeSingle();
+
+  if (stateError) throw stateError;
+
+  const typedState = stateRow as OAuthStateRow | null;
+
+  if (!typedState) throw new Error("Invalid Microsoft connection state");
+  if (typedState.consumed_at) throw new Error("Microsoft connection state was already used");
+  if (new Date(typedState.expires_at).getTime() < Date.now()) {
+    throw new Error("Microsoft connection state expired");
+  }
+
+  const { data: consumedState, error: consumeError } = await supabaseAdmin
+    .from("microsoft_oauth_states")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", typedState.id)
+    .is("consumed_at", null)
+    .select("id, company_id, user_id, expires_at, consumed_at")
+    .maybeSingle();
+
+  if (consumeError) throw consumeError;
+  if (!consumedState) throw new Error("Microsoft connection state was already used");
+
+  return consumedState as OAuthStateRow;
+}
+
 async function logAuditEvent(
-  supabaseAdmin: ReturnType<typeof createClient>,
+  supabaseAdmin: any,
   input: {
     companyId: string;
     userId: string;
@@ -172,13 +122,68 @@ async function logAuditEvent(
   });
 }
 
+async function recordConnectionFailure(
+  supabaseAdmin: any,
+  input: {
+    companyId: string;
+    userId: string;
+    message: string;
+  },
+) {
+  const { data: existingConnection } = await supabaseAdmin
+    .from("microsoft_connections")
+    .select("id, status")
+    .eq("company_id", input.companyId)
+    .maybeSingle();
+
+  const message = input.message.slice(0, 500);
+
+  if (existingConnection?.status === "connected") {
+    const { data: tokenRow } = await supabaseAdmin
+      .from("microsoft_connection_tokens")
+      .select("connection_id")
+      .eq("connection_id", existingConnection.id)
+      .eq("company_id", input.companyId)
+      .maybeSingle();
+
+    if (tokenRow) {
+      await supabaseAdmin
+        .from("microsoft_connections")
+        .update({
+          last_error: message,
+          last_error_at: new Date().toISOString(),
+        })
+        .eq("id", existingConnection.id)
+        .eq("company_id", input.companyId);
+
+      return existingConnection.id as string;
+    }
+  }
+
+  const { data: failedConnection } = await supabaseAdmin
+    .from("microsoft_connections")
+    .upsert(
+      {
+        company_id: input.companyId,
+        status: "error",
+        connected_by: input.userId,
+        last_error: message,
+        last_error_at: new Date().toISOString(),
+      },
+      { onConflict: "company_id" },
+    )
+    .select("id")
+    .maybeSingle();
+
+  return failedConnection?.id as string | undefined;
+}
+
 Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const clientId = Deno.env.get("MICROSOFT_CLIENT_ID");
   const clientSecret = Deno.env.get("MICROSOFT_CLIENT_SECRET");
   const microsoftTenant = Deno.env.get("MICROSOFT_TENANT_ID") || "organizations";
-  const tokenEncryptionKey = Deno.env.get("MICROSOFT_TOKEN_ENCRYPTION_KEY");
   const redirectUri =
     Deno.env.get("MICROSOFT_REDIRECT_URI") ||
     `${supabaseUrl}/functions/v1/microsoft-connect-callback`;
@@ -194,7 +199,7 @@ Deno.serve(async (req) => {
     },
   });
 
-  let statePayload: StatePayload | null = null;
+  let stateRow: OAuthStateRow | null = null;
   let actorEmail: string | null = null;
   let actorName: string | null = null;
 
@@ -205,13 +210,11 @@ Deno.serve(async (req) => {
     const microsoftError = url.searchParams.get("error");
     const microsoftErrorDescription = url.searchParams.get("error_description");
 
-    if (!state) {
-      throw new Error("Missing Microsoft connection state");
-    }
+    if (!state) throw new Error("Missing Microsoft connection state");
 
-    statePayload = await verifyState(state, clientSecret);
+    stateRow = await consumeOAuthState(supabaseAdmin, state);
 
-    const { data: actor } = await supabaseAdmin.auth.admin.getUserById(statePayload.userId);
+    const { data: actor } = await supabaseAdmin.auth.admin.getUserById(stateRow.user_id);
     actorEmail = actor.user?.email ?? null;
     actorName =
       typeof actor.user?.user_metadata?.full_name === "string"
@@ -222,15 +225,15 @@ Deno.serve(async (req) => {
       supabaseAdmin
         .from("user_roles")
         .select("id")
-        .eq("user_id", statePayload.userId)
+        .eq("user_id", stateRow.user_id)
         .eq("role", "platform_admin")
         .limit(1)
         .maybeSingle(),
       supabaseAdmin
         .from("user_roles")
         .select("id")
-        .eq("user_id", statePayload.userId)
-        .eq("company_id", statePayload.companyId)
+        .eq("user_id", stateRow.user_id)
+        .eq("company_id", stateRow.company_id)
         .eq("role", "company_admin")
         .maybeSingle(),
     ]);
@@ -239,17 +242,8 @@ Deno.serve(async (req) => {
       throw new Error("User no longer has permission to connect Microsoft 365");
     }
 
-    if (microsoftError) {
-      throw new Error(microsoftErrorDescription || microsoftError);
-    }
-
-    if (!code) {
-      throw new Error("Missing Microsoft authorization code");
-    }
-
-    if (!tokenEncryptionKey) {
-      throw new Error("Missing MICROSOFT_TOKEN_ENCRYPTION_KEY");
-    }
+    if (microsoftError) throw new Error(microsoftErrorDescription || microsoftError);
+    if (!code) throw new Error("Missing Microsoft authorization code");
 
     const tokenResponse = await fetch(
       `https://login.microsoftonline.com/${encodeURIComponent(
@@ -281,56 +275,62 @@ Deno.serve(async (req) => {
         Authorization: `Bearer ${tokenJson.access_token}`,
       },
     });
-
     const me = (await meResponse.json()) as MicrosoftMe;
 
-    if (!meResponse.ok || !me.id) {
-      throw new Error("Unable to confirm Microsoft user");
-    }
+    if (!meResponse.ok || !me.id) throw new Error("Unable to confirm Microsoft user");
 
     const accessTokenClaims = decodeJwtPayload(tokenJson.access_token);
     const tenantId =
       typeof accessTokenClaims.tid === "string" ? accessTokenClaims.tid : microsoftTenant;
     const microsoftEmail = me.mail ?? me.userPrincipalName ?? null;
     const microsoftName = me.displayName ?? microsoftEmail ?? "Microsoft 365";
-
-    const { data: connection, error: connectionError } = await supabaseAdmin
-      .from("microsoft_connections")
-      .upsert(
-        {
-          company_id: statePayload.companyId,
-          tenant_id: tenantId,
-          status: "connected",
-          connected_by: statePayload.userId,
-          connected_at: new Date().toISOString(),
-          microsoft_user_id: me.id,
-          microsoft_user_email: microsoftEmail,
-          microsoft_user_name: me.displayName ?? null,
-          last_error: null,
-          last_error_at: null,
-        },
-        { onConflict: "company_id" },
-      )
-      .select("id")
-      .single();
-
-    if (connectionError) {
-      throw connectionError;
-    }
-
     const expiresAt =
       typeof tokenJson.expires_in === "number"
         ? new Date(Date.now() + tokenJson.expires_in * 1000).toISOString()
         : null;
 
+    const { data: existingConnection } = await supabaseAdmin
+      .from("microsoft_connections")
+      .select("id")
+      .eq("company_id", stateRow.company_id)
+      .maybeSingle();
+
+    let connectionId = existingConnection?.id as string | undefined;
+
+    if (!connectionId) {
+      const { data: createdConnection, error: createConnectionError } = await supabaseAdmin
+        .from("microsoft_connections")
+        .insert({
+          company_id: stateRow.company_id,
+          tenant_id: tenantId,
+          status: "error",
+          connected_by: stateRow.user_id,
+          last_error: "Microsoft connection is pending token storage",
+          last_error_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single();
+
+      if (createConnectionError) throw createConnectionError;
+      connectionId = createdConnection.id;
+    }
+
     const { error: tokenStoreError } = await supabaseAdmin
       .from("microsoft_connection_tokens")
       .upsert(
         {
-          connection_id: connection.id,
-          company_id: statePayload.companyId,
-          access_token_ciphertext: await encryptToken(tokenJson.access_token, tokenEncryptionKey),
-          refresh_token_ciphertext: await encryptToken(tokenJson.refresh_token, tokenEncryptionKey),
+          connection_id: connectionId,
+          company_id: stateRow.company_id,
+          access_token_ciphertext: await encryptToken(
+            tokenJson.access_token,
+            stateRow.company_id,
+            connectionId,
+          ),
+          refresh_token_ciphertext: await encryptToken(
+            tokenJson.refresh_token,
+            stateRow.company_id,
+            connectionId,
+          ),
           token_type: tokenJson.token_type ?? "Bearer",
           scope: tokenJson.scope ?? "User.Read offline_access",
           expires_at: expiresAt,
@@ -339,17 +339,33 @@ Deno.serve(async (req) => {
         { onConflict: "connection_id" },
       );
 
-    if (tokenStoreError) {
-      throw tokenStoreError;
-    }
+    if (tokenStoreError) throw tokenStoreError;
+
+    const { error: connectionUpdateError } = await supabaseAdmin
+      .from("microsoft_connections")
+      .update({
+        tenant_id: tenantId,
+        status: "connected",
+        connected_by: stateRow.user_id,
+        connected_at: new Date().toISOString(),
+        microsoft_user_id: me.id,
+        microsoft_user_email: microsoftEmail,
+        microsoft_user_name: me.displayName ?? null,
+        last_error: null,
+        last_error_at: null,
+      })
+      .eq("id", connectionId)
+      .eq("company_id", stateRow.company_id);
+
+    if (connectionUpdateError) throw connectionUpdateError;
 
     await logAuditEvent(supabaseAdmin, {
-      companyId: statePayload.companyId,
-      userId: statePayload.userId,
+      companyId: stateRow.company_id,
+      userId: stateRow.user_id,
       userEmail: actorEmail,
       userName: actorName,
       action: "microsoft_connected",
-      resourceId: connection.id,
+      resourceId: connectionId,
       resourceLabel: microsoftName,
       req,
       metadata: {
@@ -363,29 +379,20 @@ Deno.serve(async (req) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown Microsoft connection error";
 
-    if (statePayload) {
-      const { data: failedConnection } = await supabaseAdmin
-        .from("microsoft_connections")
-        .upsert(
-          {
-            company_id: statePayload.companyId,
-            status: "error",
-            connected_by: statePayload.userId,
-            last_error: message.slice(0, 500),
-            last_error_at: new Date().toISOString(),
-          },
-          { onConflict: "company_id" },
-        )
-        .select("id")
-        .maybeSingle();
+    if (stateRow) {
+      const failedConnectionId = await recordConnectionFailure(supabaseAdmin, {
+        companyId: stateRow.company_id,
+        userId: stateRow.user_id,
+        message,
+      });
 
       await logAuditEvent(supabaseAdmin, {
-        companyId: statePayload.companyId,
-        userId: statePayload.userId,
+        companyId: stateRow.company_id,
+        userId: stateRow.user_id,
         userEmail: actorEmail,
         userName: actorName,
         action: "microsoft_connection_failed",
-        resourceId: failedConnection?.id ?? null,
+        resourceId: failedConnectionId ?? null,
         resourceLabel: "Microsoft 365",
         req,
         metadata: {

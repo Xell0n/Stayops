@@ -87,3 +87,9 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/microsoft-connect-callback/deno.json"
 entrypoint = "./functions/microsoft-connect-callback/index.ts"
+
+[functions.microsoft-disconnect]
+enabled = true
+verify_jwt = true
+import_map = "./functions/microsoft-disconnect/deno.json"
+entrypoint = "./functions/microsoft-disconnect/index.ts"

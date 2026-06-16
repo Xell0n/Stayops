@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { base64UrlEncode, hashOpaqueState } from "../_shared/microsoft-tokens.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -17,30 +18,6 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
-function base64UrlEncode(value: Uint8Array | string) {
-  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
-
-async function signState(payload: Record<string, unknown>, secret: string) {
-  const encodedPayload = base64UrlEncode(JSON.stringify(payload));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(encodedPayload),
-  );
-  return `${encodedPayload}.${base64UrlEncode(new Uint8Array(signature))}`;
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -54,13 +31,12 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const clientId = Deno.env.get("MICROSOFT_CLIENT_ID");
-    const clientSecret = Deno.env.get("MICROSOFT_CLIENT_SECRET");
     const microsoftTenant = Deno.env.get("MICROSOFT_TENANT_ID") || "organizations";
     const redirectUri =
       Deno.env.get("MICROSOFT_REDIRECT_URI") ||
       `${supabaseUrl}/functions/v1/microsoft-connect-callback`;
 
-    if (!supabaseUrl || !serviceRoleKey || !clientId || !clientSecret) {
+    if (!supabaseUrl || !serviceRoleKey || !clientId) {
       return jsonResponse({ error: "Missing Microsoft or Supabase configuration" }, 500);
     }
 
@@ -121,15 +97,20 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "You do not have permission to connect Microsoft 365." }, 403);
     }
 
-    const state = await signState(
-      {
-        companyId,
-        userId: user.id,
-        nonce: crypto.randomUUID(),
-        exp: Math.floor(Date.now() / 1000) + 10 * 60,
-      },
-      clientSecret,
-    );
+    const state = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
+    const stateHash = await hashOpaqueState(state);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+    const { error: stateError } = await supabaseAdmin.from("microsoft_oauth_states").insert({
+      state_hash: stateHash,
+      company_id: companyId,
+      user_id: user.id,
+      expires_at: expiresAt,
+    });
+
+    if (stateError) {
+      return jsonResponse({ error: "Unable to start Microsoft connection" }, 500);
+    }
 
     const authorizeUrl = new URL(
       `https://login.microsoftonline.com/${encodeURIComponent(
