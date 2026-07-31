@@ -77,11 +77,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: "StayOps" },
-      { title: "StayOps — Hospitality Operations" },
+      { title: "StayOps - Bespoke Hospitality Operations Platforms" },
       {
         name: "description",
         content:
-          "Operations platform for hotels and retreats: forms, checklists, and team management.",
+          "Custom hospitality operations platforms designed around hotel, resort and hospitality business workflows.",
       },
     ],
     links: [

@@ -16,66 +16,110 @@ import { toast } from "sonner";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 
 export const Route = createFileRoute("/demo-request")({
-  component: DemoRequestPage,
+  component: DiscoveryCallPage,
 });
 
-function DemoRequestPage() {
+const moduleOptions = [
+  "Housekeeping",
+  "Maintenance",
+  "Digital forms and checklists",
+  "Daily operations",
+  "Shift handovers",
+  "Staff communication",
+  "Contractors and visitors",
+  "Compliance records",
+  "Dashboards and reports",
+  "Audit logs",
+  "PDF generation",
+  "Notifications",
+  "Microsoft 365 authentication",
+  "SharePoint document management",
+  "Bespoke workflows",
+];
+
+function DiscoveryCallPage() {
   const [name, setName] = useState("");
-  const [companyName, setCompanyName] = useState("");
+  const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [teamSize, setTeamSize] = useState("");
-  const [message, setMessage] = useState("");
+  const [businessType, setBusinessType] = useState("");
+  const [siteCount, setSiteCount] = useState("");
+  const [staffCount, setStaffCount] = useState("");
+  const [challenges, setChallenges] = useState("");
+  const [processes, setProcesses] = useState("");
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
+  const [usesMicrosoft365, setUsesMicrosoft365] = useState("");
+  const [needsSharePoint, setNeedsSharePoint] = useState("");
+  const [existingSystems, setExistingSystems] = useState("");
+  const [timeline, setTimeline] = useState("");
+  const [budgetRange, setBudgetRange] = useState("");
+  const [additionalInfo, setAdditionalInfo] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const submitDemoRequest = async (e: FormEvent) => {
+  const toggleModule = (module: string) => {
+    setSelectedModules((current) =>
+      current.includes(module)
+        ? current.filter((item) => item !== module)
+        : [...current, module],
+    );
+  };
+
+  const submitDiscoveryRequest = async (e: FormEvent) => {
     e.preventDefault();
 
-    if (!name.trim() || !companyName.trim() || !email.trim()) {
-      toast.error("Please complete your name, company and email.");
+    if (!name.trim() || !businessName.trim() || !email.trim()) {
+      toast.error("Please complete your name, business name and work email.");
       return;
     }
 
     setBusy(true);
 
+    const message = [
+      `Business type: ${businessType || "Not provided"}`,
+      `Number of properties or sites: ${siteCount || "Not provided"}`,
+      `Approximate staff count: ${staffCount || "Not provided"}`,
+      `Current operational challenges: ${challenges || "Not provided"}`,
+      `Processes to digitise: ${processes || "Not provided"}`,
+      `Modules or capabilities of interest: ${
+        selectedModules.length > 0 ? selectedModules.join(", ") : "Not provided"
+      }`,
+      `Uses Microsoft 365: ${usesMicrosoft365 || "Not provided"}`,
+      `SharePoint may be required: ${needsSharePoint || "Not provided"}`,
+      `Existing systems to work alongside: ${existingSystems || "Not provided"}`,
+      `Desired project timeline: ${timeline || "Not provided"}`,
+      `Indicative budget range: ${budgetRange || "Not provided"}`,
+      `Additional information: ${additionalInfo || "Not provided"}`,
+    ].join("\n\n");
+
     try {
-      const { error: dbError } = await supabase
-        .from("demo_requests")
-        .insert({
-          name: name.trim(),
-          company_name: companyName.trim(),
-          email: email.trim().toLowerCase(),
-          phone: phone.trim() || null,
-          team_size: teamSize || null,
-          message: message.trim() || null,
-        });
+      const { error: dbError } = await supabase.from("demo_requests").insert({
+        name: name.trim(),
+        company_name: businessName.trim(),
+        email: email.trim().toLowerCase(),
+        phone: null,
+        team_size: staffCount || null,
+        message,
+      });
 
       if (dbError) throw dbError;
 
-      const { error: emailError } = await supabase.functions.invoke(
-        "send-demo-request",
-        {
-          body: {
-            name: name.trim(),
-            companyName: companyName.trim(),
-            email: email.trim().toLowerCase(),
-            phone: phone.trim(),
-            teamSize,
-            message: message.trim(),
-          },
+      const { error: emailError } = await supabase.functions.invoke("send-demo-request", {
+        body: {
+          name: name.trim(),
+          companyName: businessName.trim(),
+          email: email.trim().toLowerCase(),
+          phone: "",
+          teamSize: staffCount,
+          message,
         },
-      );
+      });
 
       if (emailError) throw emailError;
 
       setSubmitted(true);
-
-      toast.success("Demo request submitted");
+      toast.success("Discovery enquiry submitted");
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Something went wrong";
-
+      const msg = err instanceof Error ? err.message : "Something went wrong";
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -92,12 +136,12 @@ function DemoRequestPage() {
                 <CheckCircle2 className="h-6 w-6" />
               </div>
 
-              <CardTitle>Demo request received</CardTitle>
+              <CardTitle>Discovery enquiry received</CardTitle>
 
               <CardDescription>
-                Thank you for your interest in StayOps. We will review your
-                request and contact you shortly to arrange a demo and onboarding
-                session.
+                Thank you for your interest in StayOps. We will review your enquiry and then
+                contact you to arrange a suitable discovery conversation if the project looks like a
+                good fit.
               </CardDescription>
             </CardHeader>
 
@@ -114,7 +158,7 @@ function DemoRequestPage() {
 
   return (
     <main className="min-h-screen bg-background px-4 py-10">
-      <div className="mx-auto max-w-5xl">
+      <div className="mx-auto max-w-6xl">
         <div className="mb-8">
           <Button asChild variant="ghost">
             <Link to="/">
@@ -124,7 +168,7 @@ function DemoRequestPage() {
           </Button>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-start">
+        <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-start">
           <div className="space-y-6">
             <div>
               <img
@@ -134,12 +178,12 @@ function DemoRequestPage() {
               />
 
               <h1 className="text-4xl font-semibold tracking-tight">
-                Request a StayOps demo
+                Book a Discovery Call
               </h1>
 
-              <p className="mt-4 text-lg text-muted-foreground">
-                Tell us a little about your hospitality operation and we will
-                arrange a walkthrough of how StayOps can support your team.
+              <p className="mt-4 text-lg leading-8 text-muted-foreground">
+                Tell us about your hospitality business, current workflows and the platform you
+                want to create. We review every enquiry before arranging a discovery conversation.
               </p>
             </div>
 
@@ -147,127 +191,212 @@ function DemoRequestPage() {
               <h2 className="font-semibold">What happens next?</h2>
 
               <div className="mt-4 space-y-3 text-sm text-muted-foreground">
-                <Step text="We review your request." />
-                <Step text="We arrange a short demo or introduction call." />
-                <Step text="We help configure your workspace and onboarding." />
+                <Step text="We review your enquiry and the likely project scope." />
+                <Step text="If there is a fit, we arrange a discovery conversation." />
+                <Step text="After discovery, we scope the implementation and provide a tailored proposal." />
               </div>
             </div>
 
             <div className="rounded-2xl border bg-card p-5">
-              <h2 className="font-semibold">
-                Built for hospitality operations
-              </h2>
+              <h2 className="font-semibold">Typical starting point</h2>
 
-              <p className="mt-2 text-sm text-muted-foreground">
-                StayOps is designed around real operational hospitality
-                workflows including:
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                Bespoke hospitality platforms typically start from £5,000. Final pricing depends on
+                requirements, customisation, integrations, deployment arrangements and
+                implementation scope.
               </p>
-
-              <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
-                <li>• In-house guest management</li>
-                <li>• Daily checklists and inspections</li>
-                <li>• Duty manager handovers</li>
-                <li>• Department operations</li>
-                <li>• Operational records and reporting</li>
-              </ul>
             </div>
           </div>
 
           <Card className="shadow-lg">
             <CardHeader>
-              <CardTitle>Request demo</CardTitle>
+              <CardTitle>Project enquiry</CardTitle>
 
               <CardDescription>
-                Access is currently provided after a demo and onboarding
-                session.
+                Required fields are limited to your name, work email and business name. More detail
+                helps us prepare for the conversation.
               </CardDescription>
             </CardHeader>
 
             <CardContent>
-              <form onSubmit={submitDemoRequest} className="space-y-4">
+              <form onSubmit={submitDiscoveryRequest} className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Your name</Label>
-
+                  <Field label="Name" required>
                     <Input
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Your full name"
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-2">
-                    <Label>Company / property name</Label>
-
-                    <Input
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder="Property name"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Email</Label>
-
+                  <Field label="Work email" required>
                     <Input
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
+                      placeholder="you@business.com"
                     />
-                  </div>
+                  </Field>
+                </div>
 
-                  <div className="space-y-2">
-                    <Label>Phone optional</Label>
-
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Business name" required>
                     <Input
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Phone number"
+                      value={businessName}
+                      onChange={(e) => setBusinessName(e.target.value)}
+                      placeholder="Hotel, resort or business name"
                     />
+                  </Field>
+
+                  <Field label="Business type">
+                    <Input
+                      value={businessType}
+                      onChange={(e) => setBusinessType(e.target.value)}
+                      placeholder="Hotel, resort, serviced apartments..."
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Number of properties or sites">
+                    <Input
+                      value={siteCount}
+                      onChange={(e) => setSiteCount(e.target.value)}
+                      placeholder="1, 2-5, 6+..."
+                    />
+                  </Field>
+
+                  <Field label="Approximate staff count">
+                    <select
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={staffCount}
+                      onChange={(e) => setStaffCount(e.target.value)}
+                    >
+                      <option value="">Select staff count</option>
+                      <option value="1-10">1-10 staff</option>
+                      <option value="11-25">11-25 staff</option>
+                      <option value="26-50">26-50 staff</option>
+                      <option value="51-100">51-100 staff</option>
+                      <option value="100+">100+ staff</option>
+                    </select>
+                  </Field>
+                </div>
+
+                <Field label="Current operational challenges">
+                  <Textarea
+                    rows={4}
+                    value={challenges}
+                    onChange={(e) => setChallenges(e.target.value)}
+                    placeholder="Where are records, tasks, forms or communication difficult today?"
+                  />
+                </Field>
+
+                <Field label="Processes you would like to digitise">
+                  <Textarea
+                    rows={4}
+                    value={processes}
+                    onChange={(e) => setProcesses(e.target.value)}
+                    placeholder="Housekeeping checks, maintenance, handovers, compliance records..."
+                  />
+                </Field>
+
+                <div className="space-y-2">
+                  <Label>Modules or capabilities of interest</Label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {moduleOptions.map((module) => (
+                      <label
+                        key={module}
+                        className="flex items-start gap-2 rounded-lg border bg-muted/20 p-3 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4"
+                          checked={selectedModules.includes(module)}
+                          onChange={() => toggleModule(module)}
+                        />
+                        <span>{module}</span>
+                      </label>
+                    ))}
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <Label>Approximate team size</Label>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Do you use Microsoft 365?">
+                    <select
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={usesMicrosoft365}
+                      onChange={(e) => setUsesMicrosoft365(e.target.value)}
+                    >
+                      <option value="">Select an option</option>
+                      <option value="Yes">Yes</option>
+                      <option value="No">No</option>
+                      <option value="Not sure">Not sure</option>
+                    </select>
+                  </Field>
 
-                  <select
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    value={teamSize}
-                    onChange={(e) => setTeamSize(e.target.value)}
-                  >
-                    <option value="">Select team size</option>
-                    <option value="1-10">1–10 staff</option>
-                    <option value="11-25">11–25 staff</option>
-                    <option value="26-50">26–50 staff</option>
-                    <option value="51-100">51–100 staff</option>
-                    <option value="100+">100+ staff</option>
-                  </select>
+                  <Field label="May SharePoint be required?">
+                    <select
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={needsSharePoint}
+                      onChange={(e) => setNeedsSharePoint(e.target.value)}
+                    >
+                      <option value="">Select an option</option>
+                      <option value="Yes">Yes</option>
+                      <option value="No">No</option>
+                      <option value="Not sure">Not sure</option>
+                    </select>
+                  </Field>
                 </div>
 
-                <div className="space-y-2">
-                  <Label>Message optional</Label>
-
+                <Field label="Existing systems the platform may need to work alongside">
                   <Textarea
-                    rows={5}
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Tell us about your current operational workflow, handovers, checklists or any pain points..."
+                    rows={3}
+                    value={existingSystems}
+                    onChange={(e) => setExistingSystems(e.target.value)}
+                    placeholder="PMS, document storage, staff scheduling tools or other systems..."
                   />
+                </Field>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Desired project timeline">
+                    <Input
+                      value={timeline}
+                      onChange={(e) => setTimeline(e.target.value)}
+                      placeholder="As soon as possible, this quarter..."
+                    />
+                  </Field>
+
+                  <Field label="Indicative budget range">
+                    <select
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      value={budgetRange}
+                      onChange={(e) => setBudgetRange(e.target.value)}
+                    >
+                      <option value="">Select budget range</option>
+                      <option value="£5,000-£7,500">£5,000-£7,500</option>
+                      <option value="£7,500-£10,000">£7,500-£10,000</option>
+                      <option value="£10,000-£20,000">£10,000-£20,000</option>
+                      <option value="£20,000+">£20,000+</option>
+                      <option value="Not sure yet">Not sure yet</option>
+                    </select>
+                  </Field>
                 </div>
 
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={busy}
-                >
-                  {busy ? "Submitting..." : "Request demo"}
+                <Field label="Additional information">
+                  <Textarea
+                    rows={4}
+                    value={additionalInfo}
+                    onChange={(e) => setAdditionalInfo(e.target.value)}
+                    placeholder="Anything else useful for us to know before discovery."
+                  />
+                </Field>
+
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy ? "Submitting..." : "Submit Discovery Enquiry"}
                 </Button>
 
                 <p className="text-center text-xs text-muted-foreground">
-                  We aim to respond to demo requests as soon as possible.
+                  We review enquiries before arranging a discovery conversation.
                 </p>
               </form>
             </CardContent>
@@ -275,6 +404,26 @@ function DemoRequestPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+function Field({
+  label,
+  required,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>
+        {label}
+        {required && <span className="text-destructive"> *</span>}
+      </Label>
+      {children}
+    </div>
   );
 }
 

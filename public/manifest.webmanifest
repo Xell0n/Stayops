@@ -1,7 +1,7 @@
 {
   "name": "StayOps",
   "short_name": "StayOps",
-  "description": "Hospitality operations platform for hotels and retreats.",
+  "description": "Bespoke hospitality operations platforms for hotels, resorts and hospitality businesses.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
